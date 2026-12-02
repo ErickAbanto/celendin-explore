@@ -8,6 +8,7 @@
     "backend": "npm --prefix backend run dev",
     "backend:prod": "npm --prefix backend start",
     "frontend": "npm --prefix frontend start",
+    "web": "node start-all.js --web",
     "admin:create": "npm --prefix backend run admin:create",
     "test:security": "npm --prefix backend run test:security",
     "build:backend": "npm --prefix backend run build",

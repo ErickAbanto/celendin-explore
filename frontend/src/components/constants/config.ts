@@ -1,7 +1,30 @@
+import { Platform } from 'react-native';
+
 const RENDER_URL = 'https://celendin-explore.onrender.com';
 
-export const API_URL: string =
-  (process.env.EXPO_PUBLIC_API_URL || RENDER_URL).trim() || RENDER_URL;
+function resolveApiUrl(): string {
+  const configured = (process.env.EXPO_PUBLIC_API_URL || RENDER_URL).trim() || RENDER_URL;
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLocalConfigured = /^https?:\/\/(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)(:\d+)?$/i.test(
+      configured
+    );
+    // En navegador local, alinea el hostname para que las cookies HttpOnly SameSite=Lax sean same-site
+    if (
+      isLocalConfigured &&
+      (host === 'localhost' ||
+        host === '127.0.0.1' ||
+        /^\d+\.\d+\.\d+\.\d+$/.test(host))
+    ) {
+      return `http://${host}:3000`;
+    }
+  }
+
+  return configured;
+}
+
+export const API_URL: string = resolveApiUrl();
 
 export const DEVICE_ID = 'explorador-shilico';
 export const MAX_REVIEWS_PER_ITEM = 20;
