@@ -241,6 +241,7 @@ export interface AdminSessionUserDTO {
 export interface AdminLoginRequestDTO {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface AdminLoginResponseDTO {

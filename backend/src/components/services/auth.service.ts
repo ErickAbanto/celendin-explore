@@ -25,6 +25,7 @@ import {
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
+const REMEMBER_ME_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Hash Argon2id ficticio para evitar enumeración por tiempo cuando el correo no existe
 let dummyHashPromise: Promise<string> | null = null;
@@ -52,12 +53,14 @@ export interface VerifiedAdminContext {
 export async function loginAdmin(input: {
   email: string;
   password: string;
+  rememberMe?: boolean;
   ipAddress: string;
   userAgent: string;
 }): Promise<{
   rawSessionToken: string;
   csrfToken: string;
   expiresAt: string;
+  ttlMs: number;
   user: AdminSessionUserDTO;
 }> {
   const normalizedEmail = input.email.trim().toLowerCase();
@@ -107,7 +110,8 @@ export async function loginAdmin(input: {
 
   const rawSessionToken = generateSecureToken(32);
   const csrfToken = generateSecureToken(32);
-  const expiresAtDate = new Date(Date.now() + env.sessionTtlMs);
+  const ttlMs = input.rememberMe ? REMEMBER_ME_TTL_MS : env.sessionTtlMs;
+  const expiresAtDate = new Date(Date.now() + ttlMs);
 
   await authRepo.createSession({
     sessionIdHash: sha256Hex(rawSessionToken),
@@ -123,6 +127,7 @@ export async function loginAdmin(input: {
     rawSessionToken,
     csrfToken,
     expiresAt: expiresAtDate.toISOString(),
+    ttlMs,
     user: toUserDTO(user),
   };
 }

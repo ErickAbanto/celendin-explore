@@ -15,6 +15,7 @@ export interface AdminPinLockProps {
   email: string;
   password: string;
   showPassword: boolean;
+  rememberMe: boolean;
   errorMessage: string;
   loading: boolean;
   isForbidden?: boolean;
@@ -22,6 +23,7 @@ export interface AdminPinLockProps {
   onChangeEmail: (value: string) => void;
   onChangePassword: (value: string) => void;
   onToggleShowPassword: () => void;
+  onToggleRememberMe: () => void;
   onSubmit: () => void;
 }
 
@@ -29,6 +31,7 @@ export default function AdminPinLock({
   email,
   password,
   showPassword,
+  rememberMe,
   errorMessage,
   loading,
   isForbidden = false,
@@ -36,6 +39,7 @@ export default function AdminPinLock({
   onChangeEmail,
   onChangePassword,
   onToggleShowPassword,
+  onToggleRememberMe,
   onSubmit,
 }: AdminPinLockProps) {
   return (
@@ -139,6 +143,28 @@ export default function AdminPinLock({
           </View>
         </View>
 
+        <Pressable
+          style={styles.rememberRow}
+          onPress={onToggleRememberMe}
+          disabled={loading}
+          hitSlop={8}
+        >
+          <View
+            style={[
+              styles.rememberOuter,
+              {
+                borderColor: rememberMe ? '#0F5C41' : colors.border,
+                backgroundColor: rememberMe ? '#E8F4EF' : 'transparent',
+              },
+            ]}
+          >
+            {rememberMe && <View style={styles.rememberDot} />}
+          </View>
+          <Text style={[styles.rememberText, { color: colors.textSecondary }]}>
+            Recordarme en este dispositivo
+          </Text>
+        </Pressable>
+
         {!!errorMessage && (
           <View style={styles.errorBox}>
             <Ionicons name="alert-circle" size={16} color="#DC2626" />
@@ -222,6 +248,32 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: '600',
+  },
+  rememberRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  rememberOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rememberDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#0F5C41',
+  },
+  rememberText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   errorBox: {
     width: '100%',

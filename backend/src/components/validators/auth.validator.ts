@@ -24,6 +24,7 @@ export const loginSchema = z
       .string()
       .min(1, 'Ingresa tu contraseña.')
       .max(128),
+    rememberMe: z.boolean().optional(),
   })
   .strict();
 

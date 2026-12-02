@@ -106,6 +106,7 @@ export default function AdminPanelModal() {
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -205,7 +206,7 @@ export default function AdminPanelModal() {
     setAuthSubmitting(true);
     setAuthError('');
     try {
-      const res = await authApi.login({ email, password: passwordInput });
+      const res = await authApi.login({ email, password: passwordInput, rememberMe });
       if (res.user.role !== 'admin') {
         setAuthState('forbidden');
         setAuthError('Acceso denegado: rol insuficiente.');
@@ -236,6 +237,9 @@ export default function AdminPanelModal() {
       clearInMemoryCsrfToken();
       setAdminUser(null);
       setAdminStats(null);
+      if (!rememberMe) {
+        setEmailInput('');
+      }
       setPasswordInput('');
       setAuthError('');
       setAuthState('unauthenticated');
@@ -499,12 +503,12 @@ export default function AdminPanelModal() {
               {isUnlocked && (
                 <Pressable
                   style={styles.logoutBtn}
+                  accessibilityLabel="Cerrar sesión"
                   onPress={() => {
                     void handleLogoutAdmin();
                   }}
                 >
-                  <Ionicons name="log-out-outline" size={16} color="#FEE2E2" />
-                  <Text style={styles.logoutBtnText}>Cerrar sesión</Text>
+                  <Ionicons name="log-out-outline" size={18} color="#FEE2E2" />
                 </Pressable>
               )}
 
@@ -580,6 +584,7 @@ export default function AdminPanelModal() {
             email={emailInput}
             password={passwordInput}
             showPassword={showPassword}
+            rememberMe={rememberMe}
             errorMessage={authError}
             loading={authSubmitting}
             isForbidden={authState === 'forbidden'}
@@ -593,6 +598,7 @@ export default function AdminPanelModal() {
               setPasswordInput(val);
             }}
             onToggleShowPassword={() => setShowPassword((prev) => !prev)}
+            onToggleRememberMe={() => setRememberMe((prev) => !prev)}
             onSubmit={() => {
               void handleLoginAdmin();
             }}
@@ -798,15 +804,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   logoutBtn: {
-    flexDirection: 'row',
+    width: 34,
+    height: 34,
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'rgba(220, 38, 38, 0.25)',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 4,
   },
-  logoutBtnText: { color: '#FEE2E2', fontSize: 12, fontWeight: '800' },
   statsStrip: {
     marginTop: 8,
     backgroundColor: 'rgba(0, 0, 0, 0.18)',

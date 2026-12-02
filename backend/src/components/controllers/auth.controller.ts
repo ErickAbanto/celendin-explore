@@ -10,12 +10,16 @@ import {
   loginSchema,
 } from '../validators/auth.validator';
 
-function setAdminSessionCookie(res: Response, rawToken: string): void {
+function setAdminSessionCookie(
+  res: Response,
+  rawToken: string,
+  maxAgeMs: number = env.sessionTtlMs
+): void {
   res.cookie(env.adminCookieName, rawToken, {
     httpOnly: true,
     secure: env.isProduction,
     sameSite: env.cookieSameSite,
-    maxAge: env.sessionTtlMs,
+    maxAge: maxAgeMs,
     path: '/',
   });
 }
@@ -37,11 +41,12 @@ export async function login(
     const result = await authService.loginAdmin({
       email: parsed.data.email,
       password: parsed.data.password,
+      rememberMe: parsed.data.rememberMe,
       ipAddress: req.ip ?? '',
       userAgent: req.get('user-agent') ?? '',
     });
 
-    setAdminSessionCookie(res, result.rawSessionToken);
+    setAdminSessionCookie(res, result.rawSessionToken, result.ttlMs);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       authenticated: true,
