@@ -4,8 +4,13 @@
   "private": true,
   "scripts": {
     "start": "node start-all.js",
-    "backend": "npm --prefix backend start",
+    "dev": "node start-all.js",
+    "backend": "npm --prefix backend run dev",
+    "backend:prod": "npm --prefix backend start",
     "frontend": "npm --prefix frontend start",
-    "seed": "npm --prefix backend run seed"
+    "admin:create": "npm --prefix backend run admin:create",
+    "test:security": "npm --prefix backend run test:security",
+    "build:backend": "npm --prefix backend run build",
+    "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck"
   }
 }

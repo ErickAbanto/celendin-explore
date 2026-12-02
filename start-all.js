@@ -1,8 +1,9 @@
 const { spawn } = require('child_process');
 const path = require('path');
 
-// 1. Inicia el Backend (Express conectado a MongoDB Atlas)
-const backend = spawn(process.execPath, ['index.js'], {
+// 1. Inicia el Backend (Express + TypeScript conectado a MongoDB Atlas)
+const tsxCli = path.join(__dirname, 'backend', 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const backend = spawn(process.execPath, [tsxCli, 'watch', 'index.ts'], {
   cwd: path.join(__dirname, 'backend'),
   stdio: ['ignore', 'inherit', 'inherit'],
 });

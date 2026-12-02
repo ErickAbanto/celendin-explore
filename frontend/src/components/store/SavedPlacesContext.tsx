@@ -1,0 +1,889 @@
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { DEVICE_ID, MAX_REVIEWS_PER_ITEM } from '../constants/config';
+import {
+  addDirectoryReview,
+  addPlaceReview,
+  bannersApi,
+  createDirectoryItem,
+  createPlace,
+  deleteDirectoryItem,
+  deletePlace,
+  emergenciesApi,
+  getDirectory,
+  getPlaces,
+  getProfile,
+  saveProfile,
+  transportApi,
+  updateDirectoryItem,
+  updatePlace,
+} from '../services/api';
+import { mergeWithCatalog, normalizePlace } from '../utils/images';
+import { normalizePhonePair } from '../utils/phone';
+import { buildSlugId } from '../utils/slug';
+import type {
+  ActionResult,
+  AdminTab,
+  BusFormState,
+  CreateDirectoryItemDTO,
+  CreatePlaceDTO,
+  DirFormState,
+  DirectoryItemDTO,
+  EmergencyNumberDTO,
+  HomeBannerDTO,
+  HomeDestination,
+  LanguageCode,
+  PlaceDTO,
+  PlaceFormState,
+  SosFormState,
+  TransportAgencyDTO,
+  UpdateUserProfileDTO,
+} from '../types/models';
+
+export { MAX_REVIEWS_PER_ITEM };
+
+export interface SavedPlacesContextValue {
+  places: PlaceDTO[];
+  directoryItems: DirectoryItemDTO[];
+  homeBanners: HomeBannerDTO[];
+  emergencyNumbers: EmergencyNumberDTO[];
+  busAgencies: TransportAgencyDTO[];
+  savedIds: string[];
+  savedPlaces: PlaceDTO[];
+  refreshing: boolean;
+  showWelcome: boolean;
+  setShowWelcome: React.Dispatch<React.SetStateAction<boolean>>;
+  darkMode: boolean;
+  setDarkMode: (value: boolean) => void;
+  language: LanguageCode;
+  setLanguage: (lang: LanguageCode) => void;
+  offlineReady: boolean;
+  setOfflineReady: (value: boolean) => void;
+  adminVisible: boolean;
+  setAdminVisible: React.Dispatch<React.SetStateAction<boolean>>;
+  adminInitialTab: AdminTab;
+  openAdminPanel: (tab?: AdminTab) => void;
+  syncPlaces: () => Promise<void>;
+  toggleSaved: (placeId: string) => void;
+  submitPlaceReview: (
+    placeId: string,
+    rating: number,
+    comentario: string,
+    autor?: string
+  ) => Promise<ActionResult>;
+  addHomeBanner: (input: {
+    etiqueta?: string;
+    titulo?: string;
+    subtitulo?: string;
+    destino?: HomeDestination;
+  }) => Promise<ActionResult<HomeBannerDTO>>;
+  editHomeBanner: (
+    bannerId: string,
+    input: {
+      etiqueta?: string;
+      titulo?: string;
+      subtitulo?: string;
+      destino?: HomeDestination;
+    }
+  ) => Promise<ActionResult>;
+  removeHomeBanner: (bannerId: string) => Promise<ActionResult>;
+  addNewPlace: (input: Partial<PlaceFormState>) => Promise<ActionResult>;
+  editPlace: (
+    placeId: string,
+    input: Partial<PlaceFormState>
+  ) => Promise<ActionResult>;
+  removePlace: (placeId: string) => Promise<ActionResult>;
+  addNewDirectoryItem: (
+    input: Partial<DirFormState>
+  ) => Promise<ActionResult<DirectoryItemDTO>>;
+  editDirectoryItem: (
+    itemId: string,
+    input: Partial<DirFormState>
+  ) => Promise<ActionResult>;
+  removeDirectoryItem: (itemId: string) => Promise<ActionResult>;
+  rateDirectoryItem: (itemId: string, stars: number) => Promise<void>;
+  addEmergencyNumber: (
+    input: Partial<SosFormState>
+  ) => Promise<ActionResult<EmergencyNumberDTO>>;
+  editEmergencyNumber: (
+    id: string,
+    input: Partial<SosFormState>
+  ) => Promise<ActionResult>;
+  removeEmergencyNumber: (id: string) => Promise<ActionResult>;
+  addBusAgency: (
+    input: Partial<BusFormState>
+  ) => Promise<ActionResult<TransportAgencyDTO>>;
+  editBusAgency: (
+    id: string,
+    input: Partial<BusFormState>
+  ) => Promise<ActionResult>;
+  removeBusAgency: (id: string) => Promise<ActionResult>;
+  isSaved: (id: string) => boolean;
+}
+
+const SavedPlacesContext = createContext<SavedPlacesContextValue | null>(null);
+
+function dbError(e: unknown): ActionResult<never> {
+  const detail = e instanceof Error && e.message ? ` (${e.message})` : '';
+  return {
+    ok: false,
+    error: `No se pudo guardar en la base de datos${detail}. Verifica tu conexión a internet e inténtalo de nuevo.`,
+  };
+}
+
+function normalizeDirectoryItem(item: DirectoryItemDTO): DirectoryItemDTO {
+  const cleanImagen =
+    typeof item.imagen === 'string' && !item.imagen.startsWith('/images/')
+      ? item.imagen
+      : '';
+  return {
+    ...item,
+    id: item.id || item._id || '',
+    imagen: cleanImagen,
+    imagenUrl: cleanImagen ? item.imagenUrl : '',
+    rating: item.rating ?? '0.0',
+    ratingSum: typeof item.ratingSum === 'number' ? item.ratingSum : 0,
+    resenasCount: typeof item.resenasCount === 'number' ? item.resenasCount : 0,
+  };
+}
+
+export function SavedPlacesProvider({ children }: { children: ReactNode }) {
+  const [places, setPlaces] = useState<PlaceDTO[]>([]);
+  const [directoryItems, setDirectoryItems] = useState<DirectoryItemDTO[]>([]);
+  const [homeBanners, setHomeBanners] = useState<HomeBannerDTO[]>([]);
+  const [emergencyNumbers, setEmergencyNumbers] = useState<
+    EmergencyNumberDTO[]
+  >([]);
+  const [busAgencies, setBusAgencies] = useState<TransportAgencyDTO[]>([]);
+
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [darkMode, setDarkModeState] = useState(false);
+  const [language, setLanguageState] = useState<LanguageCode>('es');
+  const [offlineReady, setOfflineReadyState] = useState(false);
+
+  const [adminVisible, setAdminVisible] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('places');
+
+  const deletedPlaceIdsRef = useRef(new Set<string>());
+  const deletedDirIdsRef = useRef(new Set<string>());
+
+  const openAdminPanel = (tab: AdminTab = 'places') => {
+    const safeTab: AdminTab =
+      tab === 'places' || tab === 'directory' || tab === 'perfil'
+        ? tab
+        : 'places';
+    setAdminInitialTab(safeTab);
+    setAdminVisible(true);
+  };
+
+  const syncPlaces = async (): Promise<void> => {
+    setRefreshing(true);
+    try {
+      const [placesRes, dirRes, profileRes, bannersRes, sosRes, transportRes] =
+        await Promise.allSettled([
+          getPlaces(),
+          getDirectory(),
+          getProfile(DEVICE_ID),
+          bannersApi.list(),
+          emergenciesApi.list(),
+          transportApi.list(),
+        ]);
+
+      if (placesRes.status === 'fulfilled' && Array.isArray(placesRes.value)) {
+        setPlaces(
+          mergeWithCatalog(placesRes.value, []).filter(
+            (p) => !deletedPlaceIdsRef.current.has(p.id)
+          )
+        );
+      }
+
+      if (dirRes.status === 'fulfilled' && Array.isArray(dirRes.value)) {
+        const cleanDir = dirRes.value
+          .filter(
+            (item) =>
+              item &&
+              item.nombre &&
+              !deletedDirIdsRef.current.has(item.id)
+          )
+          .map(normalizeDirectoryItem);
+        setDirectoryItems(cleanDir);
+      }
+
+      if (bannersRes.status === 'fulfilled' && Array.isArray(bannersRes.value)) {
+        setHomeBanners(bannersRes.value);
+      }
+      if (sosRes.status === 'fulfilled' && Array.isArray(sosRes.value)) {
+        setEmergencyNumbers(sosRes.value);
+      }
+      if (
+        transportRes.status === 'fulfilled' &&
+        Array.isArray(transportRes.value)
+      ) {
+        setBusAgencies(transportRes.value);
+      }
+
+      if (profileRes.status === 'fulfilled' && profileRes.value) {
+        const prof = profileRes.value;
+        if (Array.isArray(prof.savedPlaceIds)) {
+          setSavedIds(prof.savedPlaceIds);
+        }
+        if (typeof prof.darkMode === 'boolean') {
+          setDarkModeState(prof.darkMode);
+        }
+        if (prof.language === 'es' || prof.language === 'en') {
+          setLanguageState(prof.language);
+        }
+        if (typeof prof.offlineReady === 'boolean') {
+          setOfflineReadyState(prof.offlineReady);
+        }
+      }
+    } catch {
+      // Mantiene datos locales
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void syncPlaces();
+  }, []);
+
+  const persistProfilePatch = (patch: UpdateUserProfileDTO): void => {
+    saveProfile(DEVICE_ID, patch).catch(() => {});
+  };
+
+  const toggleSaved = (placeId: string): void => {
+    setSavedIds((prev) => {
+      const next = prev.includes(placeId)
+        ? prev.filter((id) => id !== placeId)
+        : [...prev, placeId];
+      persistProfilePatch({ savedPlaceIds: next });
+      return next;
+    });
+  };
+
+  const setDarkMode = (value: boolean): void => {
+    setDarkModeState(Boolean(value));
+    persistProfilePatch({ darkMode: Boolean(value) });
+  };
+
+  const setLanguage = (lang: LanguageCode): void => {
+    const normalized: LanguageCode = lang === 'en' ? 'en' : 'es';
+    setLanguageState(normalized);
+    persistProfilePatch({ language: normalized });
+  };
+
+  const setOfflineReady = (value: boolean): void => {
+    setOfflineReadyState(Boolean(value));
+    persistProfilePatch({ offlineReady: Boolean(value) });
+  };
+
+  const buildBannerPayload = (input: {
+    etiqueta?: string;
+    titulo?: string;
+    subtitulo?: string;
+    destino?: HomeDestination;
+  }) => ({
+    etiqueta: (
+      String(input?.etiqueta || 'DESTACADO EN INICIO').trim() ||
+      'DESTACADO EN INICIO'
+    ).toUpperCase(),
+    titulo: String(input?.titulo || '').trim(),
+    subtitulo: String(input?.subtitulo || '').trim(),
+    destino: (
+      input?.destino === 'Lugares' || input?.destino === 'Perfil / Offline'
+        ? input.destino
+        : 'Directorio'
+    ) as HomeDestination,
+  });
+
+  const addHomeBanner = async (input: {
+    etiqueta?: string;
+    titulo?: string;
+    subtitulo?: string;
+    destino?: HomeDestination;
+  }): Promise<ActionResult<HomeBannerDTO>> => {
+    const payload = buildBannerPayload(input);
+    if (!payload.titulo) {
+      return {
+        ok: false,
+        error: 'El título del bloque de Inicio es obligatorio.',
+      };
+    }
+    try {
+      const created = await bannersApi.create({
+        ...payload,
+        id: buildSlugId('home', payload.titulo),
+      });
+      setHomeBanners((prev) => [...prev, created]);
+      return { ok: true, item: created };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const editHomeBanner = async (
+    bannerId: string,
+    input: {
+      etiqueta?: string;
+      titulo?: string;
+      subtitulo?: string;
+      destino?: HomeDestination;
+    }
+  ): Promise<ActionResult> => {
+    const payload = buildBannerPayload(input);
+    if (!payload.titulo) {
+      return {
+        ok: false,
+        error: 'El título del bloque de Inicio es obligatorio.',
+      };
+    }
+    try {
+      const updated = await bannersApi.update(bannerId, payload);
+      setHomeBanners((prev) =>
+        prev.map((b) => (b.id === bannerId ? { ...b, ...updated } : b))
+      );
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const removeHomeBanner = async (bannerId: string): Promise<ActionResult> => {
+    try {
+      await bannersApi.remove(bannerId);
+      setHomeBanners((prev) => prev.filter((b) => b.id !== bannerId));
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const buildPlacePayload = (
+    input: Partial<PlaceFormState>,
+    isNew: boolean
+  ): { error?: string; payload?: CreatePlaceDTO } => {
+    const nombre = String(input?.nombre || '').trim();
+    const ubicacion = String(input?.ubicacion || '').trim();
+    const desc = String(input?.desc || '').trim();
+    const categoria = String(input?.categoria || 'Naturaleza').trim();
+    if (!nombre || !ubicacion || !desc) {
+      return {
+        error: isNew
+          ? 'Completa el nombre, ubicación y descripción.'
+          : 'Nombre, ubicación y descripción son obligatorios.',
+      };
+    }
+
+    const direccionCorta =
+      String(input?.direccionCorta || ubicacion).trim() || ubicacion;
+    const distanciaCorta =
+      String(input?.distanciaCorta || 'Centro').trim() || 'Centro';
+    const altitudTexto =
+      String(input?.altitudTexto || '2,625 m').trim() || '2,625 m';
+    const precioTexto =
+      String(input?.precioTexto || 'Libre').trim() || 'Libre';
+    const horario =
+      String(input?.horario || '8:00 am – 5:00 pm').trim() ||
+      '8:00 am – 5:00 pm';
+    const tiempoEstimado = isNew
+      ? String(input?.tiempoEstimado || '').trim() || horario
+      : String(input?.tiempoEstimado || '').trim();
+    const llevar =
+      String(input?.llevar || 'Calzado cómodo, agua y cámara.').trim() ||
+      'Calzado cómodo, agua y cámara.';
+    const mejorHorario =
+      String(input?.mejorHorario || horario).trim() || horario;
+    const dificultad =
+      String(input?.dificultad || 'Fácil – Moderada').trim() ||
+      'Fácil – Moderada';
+    const imagen = String(input?.imagen || '').trim();
+    const mapEmbedUrl = String(input?.mapEmbedUrl || '').trim();
+    const mapsQuery =
+      String(input?.mapsQuery || '').trim() ||
+      `${nombre}, ${ubicacion}, Celendín, Cajamarca, Perú`;
+
+    return {
+      payload: {
+        nombre,
+        ubicacion,
+        direccionCorta,
+        distancia: `A ${distanciaCorta} de Celendín`,
+        distanciaCorta,
+        distanciaGrid: distanciaCorta,
+        altitudTexto,
+        categoria,
+        categoriaFiltro: categoria,
+        precioTexto,
+        horario,
+        tiempoEstimado,
+        tips: { llevar, mejorHorario, dificultad },
+        desc,
+        imagen,
+        mapEmbedUrl,
+        mapsQuery,
+        esExperienciaHoy: Boolean(input?.esExperienciaHoy),
+      },
+    };
+  };
+
+  const addNewPlace = async (
+    input: Partial<PlaceFormState>
+  ): Promise<ActionResult> => {
+    const { error, payload } = buildPlacePayload(input, true);
+    if (error || !payload) return { ok: false, error };
+
+    const newPlace: CreatePlaceDTO = {
+      ...payload,
+      id: buildSlugId('lugar', payload.nombre),
+      etiquetaDestacado: payload.categoria,
+      historia: '',
+      actividades: '',
+    };
+
+    try {
+      const created = await createPlace(newPlace);
+      const saved = normalizePlace({
+        ...created,
+        esExperienciaHoy: Boolean(input?.esExperienciaHoy),
+      });
+      setPlaces((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+      return { ok: true, place: saved };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const editPlace = async (
+    placeId: string,
+    input: Partial<PlaceFormState>
+  ): Promise<ActionResult> => {
+    const { error, payload } = buildPlacePayload(input, false);
+    if (error || !payload) return { ok: false, error };
+
+    try {
+      const updated = await updatePlace(placeId, payload);
+      setPlaces((prev) =>
+        prev.map((item) =>
+          item.id === placeId
+            ? normalizePlace({
+                ...item,
+                ...payload,
+                ...(updated || {}),
+                esExperienciaHoy: Boolean(input?.esExperienciaHoy),
+              })
+            : item
+        )
+      );
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const removePlace = async (placeId: string): Promise<ActionResult> => {
+    try {
+      await deletePlace(placeId);
+    } catch (e) {
+      return dbError(e);
+    }
+    deletedPlaceIdsRef.current.add(placeId);
+    setPlaces((prev) => prev.filter((item) => item.id !== placeId));
+    setSavedIds((prev) => {
+      if (!prev.includes(placeId)) return prev;
+      const next = prev.filter((id) => id !== placeId);
+      persistProfilePatch({ savedPlaceIds: next });
+      return next;
+    });
+    return { ok: true };
+  };
+
+  const submitPlaceReview = async (
+    placeId: string,
+    rating: number,
+    comentario: string,
+    autor?: string
+  ): Promise<ActionResult> => {
+    const current = places.find((item) => item.id === placeId);
+    if (current && Number(current.resenasCount ?? 0) >= MAX_REVIEWS_PER_ITEM) {
+      return {
+        ok: false,
+        error: `Límite máximo de ${MAX_REVIEWS_PER_ITEM} reseñas alcanzado.`,
+      };
+    }
+
+    const cleanRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
+    const trimmedAuthor =
+      (autor || 'Viajero Explorador').trim().slice(0, 35) ||
+      'Viajero Explorador';
+    const trimmedComment = (comentario || '').trim().slice(0, 180);
+    const reviewEntry = trimmedComment
+      ? {
+          autor: trimmedAuthor,
+          fecha: 'Reciente',
+          rating: cleanRating,
+          comentario: trimmedComment,
+        }
+      : null;
+
+    setPlaces((prev) =>
+      prev.map((item) => {
+        if (item.id !== placeId) return item;
+        const count = Number(item.resenasCount ?? 0);
+        const prevSum = Number(item.ratingSum ?? Number(item.rating || 0) * count);
+        const nextCount = count + 1;
+        const nextSum = prevSum + cleanRating;
+        return {
+          ...item,
+          resenasCount: nextCount,
+          ratingSum: nextSum,
+          rating: (nextSum / nextCount).toFixed(1),
+          resenas: reviewEntry
+            ? [reviewEntry, ...(item.resenas || [])].slice(
+                0,
+                MAX_REVIEWS_PER_ITEM
+              )
+            : item.resenas || [],
+        };
+      })
+    );
+
+    addPlaceReview(placeId, {
+      rating: cleanRating,
+      comentario: trimmedComment,
+      autor: trimmedAuthor,
+    }).catch(() => {});
+
+    return { ok: true };
+  };
+
+  const buildDirectoryPayload = (
+    input: Partial<DirFormState>,
+    isNew: boolean
+  ): { error?: string; payload?: CreateDirectoryItemDTO } => {
+    const nombre = String(input?.nombre || '').trim();
+    const especialidad = String(input?.especialidad || '').trim();
+    const direccion = String(input?.direccion || '').trim();
+    const categoria = String(input?.categoria || 'Gastronomía').trim();
+
+    if (!nombre || !especialidad || !direccion) {
+      return {
+        error: isNew
+          ? 'Completa el nombre, especialidad y dirección.'
+          : 'Nombre, especialidad y dirección son obligatorios.',
+      };
+    }
+
+    const { telefono, whatsapp } = normalizePhonePair(input?.telefono);
+    const rangoPrecio =
+      String(input?.rangoPrecio || 'S/ 15 - S/ 40').trim() || 'S/ 15 - S/ 40';
+    const imagen = String(input?.imagen || '').trim();
+
+    return {
+      payload: {
+        nombre,
+        categoria,
+        badge: categoria,
+        especialidad,
+        direccion,
+        rangoPrecio,
+        telefono,
+        whatsapp,
+        imagen,
+      },
+    };
+  };
+
+  const addNewDirectoryItem = async (
+    input: Partial<DirFormState>
+  ): Promise<ActionResult<DirectoryItemDTO>> => {
+    const { error, payload } = buildDirectoryPayload(input, true);
+    if (error || !payload) return { ok: false, error };
+
+    const newItem: CreateDirectoryItemDTO = {
+      ...payload,
+      id: buildSlugId('dir', payload.nombre),
+    };
+
+    try {
+      const created = await createDirectoryItem(newItem);
+      const saved = normalizeDirectoryItem(created);
+      setDirectoryItems((prev) => [
+        saved,
+        ...prev.filter((d) => d.id !== saved.id),
+      ]);
+      void syncPlaces();
+      return { ok: true, item: saved };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const editDirectoryItem = async (
+    itemId: string,
+    input: Partial<DirFormState>
+  ): Promise<ActionResult> => {
+    const { error, payload } = buildDirectoryPayload(input, false);
+    if (error || !payload) return { ok: false, error };
+
+    try {
+      const updated = await updateDirectoryItem(itemId, payload);
+      setDirectoryItems((prev) =>
+        prev.map((d) =>
+          d.id === itemId
+            ? normalizeDirectoryItem({ ...d, ...payload, ...(updated || {}) })
+            : d
+        )
+      );
+      void syncPlaces();
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const removeDirectoryItem = async (itemId: string): Promise<ActionResult> => {
+    try {
+      await deleteDirectoryItem(itemId);
+    } catch (e) {
+      return dbError(e);
+    }
+    deletedDirIdsRef.current.add(itemId);
+    setDirectoryItems((prev) => prev.filter((d) => d.id !== itemId));
+    return { ok: true };
+  };
+
+  const rateDirectoryItem = async (
+    itemId: string,
+    stars: number
+  ): Promise<void> => {
+    setDirectoryItems((prev) =>
+      prev.map((d) => {
+        if (d.id !== itemId) return d;
+        const count = Number(d.resenasCount ?? 0);
+        const prevSum = Number(d.ratingSum ?? Number(d.rating || 0) * count);
+        const nextCount = count + 1;
+        const nextSum = prevSum + stars;
+        return {
+          ...d,
+          resenasCount: nextCount,
+          ratingSum: nextSum,
+          rating: (nextSum / nextCount).toFixed(1),
+        };
+      })
+    );
+    addDirectoryReview(itemId, { rating: stars }).catch(() => {});
+  };
+
+  const buildSosPayload = (input: Partial<SosFormState>) => {
+    const numero = String(input?.numero || '').trim();
+    return {
+      titulo: String(input?.titulo || '').trim(),
+      numero,
+      tel: numero.replace(/\D/g, '') || numero,
+      detalle:
+        String(input?.detalle || '').trim() ||
+        'Atención de emergencias en Celendín',
+    };
+  };
+
+  const SOS_REQUIRED_ERROR: ActionResult<never> = {
+    ok: false,
+    error: 'El nombre de la institución y el teléfono son obligatorios.',
+  };
+
+  const addEmergencyNumber = async (
+    input: Partial<SosFormState>
+  ): Promise<ActionResult<EmergencyNumberDTO>> => {
+    const payload = buildSosPayload(input);
+    if (!payload.titulo || !payload.numero) return SOS_REQUIRED_ERROR;
+    try {
+      const created = await emergenciesApi.create({
+        ...payload,
+        id: buildSlugId('sos', payload.titulo),
+      });
+      setEmergencyNumbers((prev) => [...prev, created]);
+      return { ok: true, item: created };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const editEmergencyNumber = async (
+    id: string,
+    input: Partial<SosFormState>
+  ): Promise<ActionResult> => {
+    const payload = buildSosPayload(input);
+    if (!payload.titulo || !payload.numero) return SOS_REQUIRED_ERROR;
+    try {
+      const updated = await emergenciesApi.update(id, payload);
+      setEmergencyNumbers((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...updated } : item))
+      );
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const removeEmergencyNumber = async (id: string): Promise<ActionResult> => {
+    try {
+      await emergenciesApi.remove(id);
+      setEmergencyNumbers((prev) => prev.filter((item) => item.id !== id));
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const buildBusPayload = (input: Partial<BusFormState>) => ({
+    tipo: (
+      input?.tipo === 'combis' || input?.tipo === 'autos' ? input.tipo : 'buses'
+    ) as 'buses' | 'combis' | 'autos',
+    empresa: String(input?.empresa || '').trim(),
+    ruta: String(input?.ruta || '').trim(),
+    terminal: String(input?.terminal || '').trim(),
+  });
+
+  const BUS_REQUIRED_ERROR: ActionResult<never> = {
+    ok: false,
+    error: 'Completa el nombre de la agencia, ruta y dirección.',
+  };
+
+  const addBusAgency = async (
+    input: Partial<BusFormState>
+  ): Promise<ActionResult<TransportAgencyDTO>> => {
+    const payload = buildBusPayload(input);
+    if (!payload.empresa || !payload.ruta || !payload.terminal) {
+      return BUS_REQUIRED_ERROR;
+    }
+    try {
+      const created = await transportApi.create({
+        ...payload,
+        id: buildSlugId('bus', payload.empresa),
+      });
+      setBusAgencies((prev) => [...prev, created]);
+      return { ok: true, item: created };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const editBusAgency = async (
+    id: string,
+    input: Partial<BusFormState>
+  ): Promise<ActionResult> => {
+    const payload = buildBusPayload(input);
+    if (!payload.empresa || !payload.ruta || !payload.terminal) {
+      return BUS_REQUIRED_ERROR;
+    }
+    try {
+      const updated = await transportApi.update(id, payload);
+      setBusAgencies((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...updated } : item))
+      );
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const removeBusAgency = async (id: string): Promise<ActionResult> => {
+    try {
+      await transportApi.remove(id);
+      setBusAgencies((prev) => prev.filter((item) => item.id !== id));
+      return { ok: true };
+    } catch (e) {
+      return dbError(e);
+    }
+  };
+
+  const savedPlaces = useMemo(
+    () => places.filter((p) => savedIds.includes(p.id)),
+    [places, savedIds]
+  );
+
+  const value = useMemo<SavedPlacesContextValue>(
+    () => ({
+      places,
+      directoryItems,
+      homeBanners,
+      emergencyNumbers,
+      busAgencies,
+      savedIds,
+      savedPlaces,
+      refreshing,
+      showWelcome,
+      setShowWelcome,
+      darkMode,
+      setDarkMode,
+      language,
+      setLanguage,
+      offlineReady,
+      setOfflineReady,
+      adminVisible,
+      setAdminVisible,
+      adminInitialTab,
+      openAdminPanel,
+      syncPlaces,
+      toggleSaved,
+      submitPlaceReview,
+      addHomeBanner,
+      editHomeBanner,
+      removeHomeBanner,
+      addNewPlace,
+      editPlace,
+      removePlace,
+      addNewDirectoryItem,
+      editDirectoryItem,
+      removeDirectoryItem,
+      rateDirectoryItem,
+      addEmergencyNumber,
+      editEmergencyNumber,
+      removeEmergencyNumber,
+      addBusAgency,
+      editBusAgency,
+      removeBusAgency,
+      isSaved: (id: string) => savedIds.includes(id),
+    }),
+    [
+      places,
+      directoryItems,
+      homeBanners,
+      emergencyNumbers,
+      busAgencies,
+      savedIds,
+      savedPlaces,
+      refreshing,
+      showWelcome,
+      darkMode,
+      language,
+      offlineReady,
+      adminVisible,
+      adminInitialTab,
+    ]
+  );
+
+  return (
+    <SavedPlacesContext.Provider value={value}>
+      {children}
+    </SavedPlacesContext.Provider>
+  );
+}
+
+export function useSavedPlaces(): SavedPlacesContextValue {
+  const ctx = useContext(SavedPlacesContext);
+  if (!ctx) {
+    throw new Error('useSavedPlaces must be used within SavedPlacesProvider');
+  }
+  return ctx;
+}
