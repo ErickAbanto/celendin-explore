@@ -1,11 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  type ComponentRef,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
-  Animated,
   Dimensions,
-  Easing,
+  ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getPlaceImageSource } from '../../utils/images';
@@ -15,58 +23,110 @@ import type { PlaceDTO, ThemeColors } from '../../types/models';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SAVED_CARD_WIDTH = Math.min(SCREEN_WIDTH - 36, 370);
 const SAVED_CARD_GAP = 12;
+const STEP_WIDTH = SAVED_CARD_WIDTH + SAVED_CARD_GAP;
 
 export interface SavedCarouselProps {
   items: PlaceDTO[];
   isEn: boolean;
   colors: ThemeColors;
+  onPressPlace?: (place: PlaceDTO) => void;
 }
 
 export default function SavedCarousel({
   items,
   isEn,
   colors,
+  onPressPlace,
 }: SavedCarouselProps) {
   const [activeSavedIndex, setActiveSavedIndex] = useState(0);
-  const savedTranslateX = useRef(new Animated.Value(0)).current;
-  const savedStepRef = useRef(0);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const currentIndexRef = useRef(0);
+  const isDraggingRef = useRef(false);
+  const lastInteractionAtRef = useRef(0);
+  const wrapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showSavedSection = items.length > 0;
 
-  const savedLoopItems = useMemo(() => {
+  const loopItems = useMemo(() => {
     if (items.length <= 1) return items;
     return [...items, items[0]];
   }, [items]);
 
   useEffect(() => {
     const total = items.length;
-    savedStepRef.current = 0;
-    savedTranslateX.setValue(0);
-    setActiveSavedIndex(0);
+    if (total === 0) {
+      currentIndexRef.current = 0;
+      setActiveSavedIndex(0);
+      return undefined;
+    }
+
+    if (currentIndexRef.current >= total) {
+      currentIndexRef.current = 0;
+      setActiveSavedIndex(0);
+      scrollRef.current?.scrollTo({ x: 0, animated: false });
+    }
 
     if (!showSavedSection || total <= 1) return undefined;
 
-    const stepWidth = SAVED_CARD_WIDTH + SAVED_CARD_GAP;
     const interval = setInterval(() => {
-      const nextStep = savedStepRef.current + 1;
-      savedStepRef.current = nextStep;
-      setActiveSavedIndex(nextStep % total);
+      if (
+        isDraggingRef.current ||
+        Date.now() - lastInteractionAtRef.current < 3000
+      ) {
+        return;
+      }
 
-      Animated.timing(savedTranslateX, {
-        toValue: -nextStep * stepWidth,
-        duration: 850,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (finished && nextStep >= total) {
-          savedStepRef.current = 0;
-          savedTranslateX.setValue(0);
-        }
-      });
-    }, 4000);
+      const nextStep = currentIndexRef.current + 1;
+      if (nextStep >= total) {
+        // Desliza hacia adelante al clon de la primera tarjeta y luego reposiciona sin salto
+        currentIndexRef.current = 0;
+        setActiveSavedIndex(0);
+        scrollRef.current?.scrollTo({
+          x: total * STEP_WIDTH,
+          animated: true,
+        });
+        if (wrapTimerRef.current) clearTimeout(wrapTimerRef.current);
+        wrapTimerRef.current = setTimeout(() => {
+          if (!isDraggingRef.current) {
+            scrollRef.current?.scrollTo({ x: 0, animated: false });
+          }
+        }, 450);
+      } else {
+        currentIndexRef.current = nextStep;
+        setActiveSavedIndex(nextStep);
+        scrollRef.current?.scrollTo({
+          x: nextStep * STEP_WIDTH,
+          animated: true,
+        });
+      }
+    }, 3000);
 
-    return () => clearInterval(interval);
-  }, [showSavedSection, items, savedTranslateX]);
+    return () => {
+      clearInterval(interval);
+      if (wrapTimerRef.current) clearTimeout(wrapTimerRef.current);
+    };
+  }, [showSavedSection, items.length]);
+
+  const handleUserScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const total = items.length;
+    if (total === 0) return;
+
+    const x = e.nativeEvent.contentOffset.x;
+    const rawIdx = Math.max(0, Math.round(x / STEP_WIDTH));
+
+    if (total > 1 && rawIdx >= total) {
+      currentIndexRef.current = 0;
+      setActiveSavedIndex(0);
+      scrollRef.current?.scrollTo({ x: 0, animated: false });
+    } else {
+      const clamped = Math.min(total - 1, rawIdx);
+      currentIndexRef.current = clamped;
+      setActiveSavedIndex(clamped);
+    }
+
+    isDraggingRef.current = false;
+    lastInteractionAtRef.current = Date.now();
+  };
 
   if (!showSavedSection) return null;
 
@@ -89,72 +149,87 @@ export default function SavedCarousel({
         </View>
       </View>
 
-      <View style={styles.savedViewport} pointerEvents="none">
-        <Animated.View
-          style={[
-            styles.savedCarouselTrack,
-            { transform: [{ translateX: savedTranslateX }] },
-          ]}
-        >
-          {savedLoopItems.map((item, idx) => {
-            const imgSource = getPlaceImageSource(item);
-            return (
-              <View
-                key={`${item.id}-loop-${idx}`}
-                style={[
-                  styles.savedHeroCard,
-                  { backgroundColor: colors.card, borderColor: colors.border },
-                ]}
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={STEP_WIDTH}
+        disableIntervalMomentum
+        decelerationRate="fast"
+        snapToAlignment="start"
+        bounces={false}
+        overScrollMode="never"
+        contentContainerStyle={styles.savedCarouselContent}
+        onScrollBeginDrag={() => {
+          if (wrapTimerRef.current) clearTimeout(wrapTimerRef.current);
+          isDraggingRef.current = true;
+          lastInteractionAtRef.current = Date.now();
+        }}
+        onScrollEndDrag={handleUserScrollEnd}
+        onMomentumScrollEnd={handleUserScrollEnd}
+      >
+        {loopItems.map((item, idx) => {
+          const imgSource = getPlaceImageSource(item);
+          return (
+            <View
+              key={`${item.id}-${idx}`}
+              style={[
+                styles.savedHeroCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.9}
+                style={styles.savedThumbWrap}
+                onPress={() => onPressPlace?.(item)}
               >
-                <View style={styles.savedThumbWrap}>
-                  <PlaceImage
-                    source={imgSource}
-                    style={styles.savedThumbImg}
-                    placeholderStyle={[
-                      styles.savedThumbImg,
-                      { backgroundColor: colors.primarySoft },
-                    ]}
-                    iconSize={22}
-                    iconColor={colors.primaryLight}
-                  />
-                </View>
+                <PlaceImage
+                  source={imgSource}
+                  style={styles.savedThumbImg}
+                  placeholderStyle={[
+                    styles.savedThumbImg,
+                    { backgroundColor: colors.primarySoft },
+                  ]}
+                  iconSize={22}
+                  iconColor={colors.primaryLight}
+                />
+              </TouchableOpacity>
 
-                <View style={styles.savedCardContent}>
-                  <View style={styles.savedTopMetaRow}>
-                    <Text
-                      style={[
-                        styles.savedCatLabel,
-                        { color: colors.primaryLight },
-                      ]}
-                    >
-                      {item.categoria}
-                    </Text>
-                    <Ionicons name="heart" size={16} color="#EC2D5B" />
-                  </View>
-
-                  <Text
-                    style={[styles.savedCardTitle, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {item.nombre}
-                  </Text>
-
+              <View style={styles.savedCardContent}>
+                <View style={styles.savedTopMetaRow}>
                   <Text
                     style={[
-                      styles.savedDistText,
-                      { color: colors.textSecondary },
+                      styles.savedCatLabel,
+                      { color: colors.primaryLight },
                     ]}
-                    numberOfLines={1}
                   >
-                    {item.direccionCorta || item.ubicacion} •{' '}
-                    {item.distanciaCorta}
+                    {item.categoria}
                   </Text>
+                  <Ionicons name="heart" size={16} color="#EC2D5B" />
                 </View>
+
+                <Text
+                  style={[styles.savedCardTitle, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {item.nombre}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.savedDistText,
+                    { color: colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.direccionCorta || item.ubicacion} •{' '}
+                  {item.distanciaCorta}
+                </Text>
               </View>
-            );
-          })}
-        </Animated.View>
-      </View>
+            </View>
+          );
+        })}
+      </ScrollView>
     </View>
   );
 }
@@ -172,8 +247,10 @@ const styles = StyleSheet.create({
   dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#CBD5E1' },
   dotActive: { width: 16, backgroundColor: '#0F5C41' },
-  savedViewport: { width: '100%', overflow: 'hidden', paddingHorizontal: 18 },
-  savedCarouselTrack: { flexDirection: 'row', gap: SAVED_CARD_GAP },
+  savedCarouselContent: {
+    paddingHorizontal: 18,
+    gap: SAVED_CARD_GAP,
+  },
   savedHeroCard: {
     width: SAVED_CARD_WIDTH,
     borderRadius: 18,

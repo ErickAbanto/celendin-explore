@@ -57,14 +57,20 @@ export default function PlaceCard({
           { backgroundColor: colors.cardAlt || '#E5E7EB' },
         ]}
       >
-        <PlaceImage
-          source={imgSource}
-          style={styles.cardImg}
-          placeholderStyle={styles.noImagePlaceholder}
-          iconSize={30}
-          emptyText={isEn ? 'No image uploaded' : 'Sin imagen subida'}
-          mutedColor={colors.textMuted}
-        />
+        <TouchableOpacity
+          activeOpacity={0.9}
+          style={styles.cardImgTouchable}
+          onPress={() => onPressDetail(item)}
+        >
+          <PlaceImage
+            source={imgSource}
+            style={styles.cardImg}
+            placeholderStyle={styles.noImagePlaceholder}
+            iconSize={30}
+            emptyText={isEn ? 'No image uploaded' : 'Sin imagen subida'}
+            mutedColor={colors.textMuted}
+          />
+        </TouchableOpacity>
         <TouchableOpacity
           style={styles.heartCircle}
           activeOpacity={0.8}
@@ -176,6 +182,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
+  cardImgTouchable: { width: '100%', height: 155 },
   cardImg: { width: '100%', height: 155 },
   noImagePlaceholder: {
     width: '100%',

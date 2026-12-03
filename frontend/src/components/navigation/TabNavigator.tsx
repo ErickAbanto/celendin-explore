@@ -45,9 +45,9 @@ export default function TabNavigator() {
           backgroundColor: darkMode ? '#0B1411' : '#FFFFFF',
           borderTopColor: darkMode ? '#1D2D27' : '#E5E7EB',
           borderTopWidth: 1,
-          height: 62 + bottomPad,
+          height: 66 + bottomPad,
           paddingBottom: bottomPad,
-          paddingTop: 5,
+          paddingTop: 6,
           paddingHorizontal: 6,
           elevation: 10,
           shadowColor: '#000',
@@ -58,8 +58,9 @@ export default function TabNavigator() {
         tabBarItemStyle: {
           borderRadius: 14,
           marginHorizontal: 4,
-          marginVertical: 2,
-          paddingVertical: 3,
+          marginVertical: 3,
+          paddingVertical: 5,
+          justifyContent: 'center',
           overflow: 'hidden',
         },
         tabBarActiveBackgroundColor: darkMode
@@ -68,7 +69,8 @@ export default function TabNavigator() {
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '700',
-          marginTop: 1,
+          marginTop: 2,
+          marginBottom: 2,
         },
         tabBarActiveTintColor: darkMode ? '#34D399' : COLORS.primary,
         tabBarInactiveTintColor: darkMode ? '#9CA3AF' : '#6B7280',

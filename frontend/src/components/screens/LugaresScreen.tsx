@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getColors } from '../styles/theme';
+import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace, tr } from '../constants/i18n';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
 import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
-import {
-  directoryItemToPlaceDTO,
-  normalizeCatalogTitle,
-} from '../utils/crossCatalog';
 import ScreenHeader from '../layout/ScreenHeader';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import PlaceCard from './places/PlaceCard';
@@ -24,7 +27,6 @@ const FILTER_TABS = [
   'Cataratas',
   'Cultura',
   'Arqueología',
-  'Artesanía',
   'Aventura',
 ];
 
@@ -34,7 +36,7 @@ export default function LugaresScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const {
     places,
-    directoryItems,
+    refreshing,
     syncPlaces,
     toggleSaved,
     isSaved,
@@ -55,37 +57,16 @@ export default function LugaresScreen({ route, navigation }: Props) {
   );
 
   const filteredPlaces = useMemo(() => {
-    let base: PlaceDTO[];
-    if (selectedCategory === 'Todos') {
-      base = places;
-    } else if (selectedCategory === 'Artesanía') {
-      const ownArtesania = places.filter(
-        (item) =>
-          item.categoria === 'Artesanía' ||
-          item.categoriaFiltro === 'Artesanía'
-      );
-      const seenIds = new Set(ownArtesania.map((p) => p.id));
-      const seenNames = new Set(
-        ownArtesania.map((p) => normalizeCatalogTitle(p.nombre))
-      );
-      const sharedFromDir = directoryItems
-        .filter(
-          (d) =>
-            d.categoria === 'Artesanía' &&
-            !seenIds.has(d.id) &&
-            !seenNames.has(normalizeCatalogTitle(d.nombre))
-        )
-        .map(directoryItemToPlaceDTO);
-      base = [...ownArtesania, ...sharedFromDir];
-    } else {
-      base = places.filter(
-        (item) =>
-          item.categoria === selectedCategory ||
-          item.categoriaFiltro === selectedCategory
-      );
-    }
+    const base =
+      selectedCategory === 'Todos'
+        ? places
+        : places.filter(
+            (item) =>
+              item.categoria === selectedCategory ||
+              item.categoriaFiltro === selectedCategory
+          );
     return base.map((item) => localizePlace(item, language));
-  }, [places, directoryItems, selectedCategory, language]);
+  }, [places, selectedCategory, language]);
 
   const {
     scrollRef,
@@ -161,6 +142,7 @@ export default function LugaresScreen({ route, navigation }: Props) {
   useEffect(() => {
     const unsubTabPress = navigation.addListener('tabPress', () => {
       setLugarDetalle(null);
+      setSelectedCategory('Todos');
       clearHighlight();
       navigation.setParams({ returnTo: undefined });
       void syncPlaces();
@@ -187,7 +169,12 @@ export default function LugaresScreen({ route, navigation }: Props) {
     return (
       <PlaceDetailScreen
         lugar={currentPlace}
-        onBack={() => setLugarDetalle(null)}
+        onBack={() => {
+          const lastId = currentPlace.id;
+          setLugarDetalle(null);
+          setPendingTargetId(lastId);
+          setHighlightedId(lastId);
+        }}
       />
     );
   }
@@ -218,6 +205,18 @@ export default function LugaresScreen({ route, navigation }: Props) {
         style={styles.listScroll}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setSelectedCategory('Todos');
+              clearHighlight();
+              void syncPlaces();
+            }}
+            tintColor={COLORS.primary}
+            colors={[COLORS.primary]}
+          />
+        }
       >
         {filteredPlaces.map((item) => (
           <PlaceCard

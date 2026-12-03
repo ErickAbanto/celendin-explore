@@ -25,9 +25,12 @@ export interface SearchableFields {
   titulo?: string;
   empresa?: string;
   desc?: string;
+  historia?: string;
+  actividades?: string;
   especialidad?: string;
   categoria?: string;
   categoriaRaw?: string;
+  categoriaFiltro?: string;
   badge?: string;
   ubicacion?: string;
   direccionCorta?: string;
@@ -38,68 +41,107 @@ export interface SearchableFields {
   horario?: string;
   tiempoEstimado?: string;
   altitudTexto?: string;
+  mapsQuery?: string;
   ruta?: string;
   terminal?: string;
   detalle?: string;
   numero?: string;
   telefono?: string;
+  whatsapp?: string;
   tips?: PlaceTip;
+}
+
+function collectPrimaryValues(item: SearchableFields): string[] {
+  return [
+    item.nombre,
+    item.titulo,
+    item.empresa,
+    item.categoria,
+    item.categoriaRaw,
+    item.categoriaFiltro,
+    item.badge,
+    item.especialidad,
+    item.ruta,
+    item.terminal,
+    item.detalle,
+    item.numero,
+  ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+}
+
+function buildTokenVariants(token: string): string[] {
+  const variants = [token];
+  if (token.length >= 5 && token.endsWith('es')) {
+    variants.push(token.slice(0, -2));
+  } else if (token.length >= 4 && token.endsWith('s')) {
+    variants.push(token.slice(0, -1));
+  }
+  return variants;
 }
 
 export function createSearchMatcher(searchQuery: string): {
   isSearching: boolean;
   textMatchesItem: (item: SearchableFields) => boolean;
+  scoreItem: (item: SearchableFields) => number;
 } {
   const rawQueryLower = cleanExact(searchQuery);
   const flexQueryLower = cleanKeepEnye(searchQuery);
   const isSearching = rawQueryLower.length > 0;
   const hasExplicitAccentOrEnye = /[áéíóúüñ]/i.test(searchQuery || '');
 
-  const valueMatchesQuery = (val?: string): boolean => {
-    if (!isSearching) return true;
-    const text = String(val || '');
-    if (!text) return false;
-    if (hasExplicitAccentOrEnye) {
-      return cleanExact(text).includes(rawQueryLower);
-    }
-    return (
-      cleanExact(text).includes(rawQueryLower) ||
-      cleanKeepEnye(text).includes(flexQueryLower)
-    );
-  };
+  const rawTokens = rawQueryLower.split(/\s+/).filter(Boolean);
+  const flexTokens = flexQueryLower.split(/\s+/).filter(Boolean);
+
+  const normalizeForMatch = (value: string): string =>
+    hasExplicitAccentOrEnye ? cleanExact(value) : cleanKeepEnye(value);
 
   const textMatchesItem = (item: SearchableFields): boolean => {
     if (!isSearching) return true;
-    return [
-      item.nombre,
-      item.titulo,
-      item.empresa,
-      item.desc,
-      item.especialidad,
-      item.categoria,
-      item.categoriaRaw,
-      item.badge,
-      item.ubicacion,
-      item.direccionCorta,
-      item.direccion,
-      item.distanciaCorta,
-      item.precioTexto,
-      item.rangoPrecio,
-      item.horario,
-      item.tiempoEstimado,
-      item.altitudTexto,
-      item.ruta,
-      item.terminal,
-      item.detalle,
-      item.numero,
-      item.telefono,
-      item.tips?.llevar,
-      item.tips?.dificultad,
-      item.tips?.mejorHorario,
-    ].some((v) => valueMatchesQuery(v));
+    const values = collectPrimaryValues(item);
+    if (values.length === 0) return false;
+
+    const combinedExact = values.map((v) => cleanExact(v)).join(' ');
+    const combinedFlex = values.map((v) => cleanKeepEnye(v)).join(' ');
+
+    if (hasExplicitAccentOrEnye) {
+      return rawTokens.every((token) =>
+        buildTokenVariants(token).some((v) => combinedExact.includes(v))
+      );
+    }
+
+    return flexTokens.every((token) =>
+      buildTokenVariants(token).some(
+        (v) => combinedExact.includes(v) || combinedFlex.includes(v)
+      )
+    );
   };
 
-  return { isSearching, textMatchesItem };
+  const scoreItem = (item: SearchableFields): number => {
+    if (!isSearching) return 0;
+    const primaryTitle = normalizeForMatch(
+      item.nombre || item.titulo || item.empresa || ''
+    );
+    const categoryText = normalizeForMatch(
+      [item.categoria, item.categoriaRaw, item.badge].filter(Boolean).join(' ')
+    );
+    const queryNorm = hasExplicitAccentOrEnye ? rawQueryLower : flexQueryLower;
+
+    let score = 10;
+    if (primaryTitle === queryNorm) score += 200;
+    else if (primaryTitle.startsWith(queryNorm)) score += 120;
+    else if (primaryTitle.includes(queryNorm)) score += 80;
+
+    if (categoryText.includes(queryNorm)) score += 45;
+
+    for (const token of flexTokens) {
+      const variants = buildTokenVariants(token);
+      if (variants.some((v) => primaryTitle.includes(v))) score += 25;
+      else if (variants.some((v) => categoryText.includes(v))) score += 15;
+    }
+
+    return score;
+  };
+
+  return { isSearching, textMatchesItem, scoreItem };
 }
 
 export interface GlobalSearchInput {
@@ -117,68 +159,95 @@ export function buildGlobalSearchResults({
   localizedTransport,
   localizedEmergencies,
 }: GlobalSearchInput): SearchResultItem[] {
-  const { textMatchesItem } = createSearchMatcher(searchQuery);
+  const { textMatchesItem, scoreItem } = createSearchMatcher(searchQuery);
 
-  const matchedPlaces: SearchResultItem[] = localizedPlaces
-    .filter((item) => textMatchesItem(item))
-    .map((item) => ({
-      ...item,
-      _searchKind: 'place' as const,
-    }));
+  const scoredResults: { score: number; item: SearchResultItem }[] = [];
 
-  const matchedDirectory: SearchResultItem[] = localizedDirectory
-    .filter((d) => textMatchesItem(d))
-    .map((d) => ({
-      id: `search-dir-${d.id}`,
-      _rawId: d.id,
-      _rawCategoria: d.categoriaRaw || d.categoria,
-      _searchKind: 'directory' as const,
-      nombre: d.nombre,
-      categoria: d.badge || d.categoria || 'Directorio',
-      distanciaCorta: d.direccion || 'Celendín',
-      precioTexto: d.rangoPrecio || d.telefono || '',
-      rating: d.rating || '0.0',
-      imagen: d.imagen,
-      desc: d.especialidad || '',
-    }));
+  for (const place of localizedPlaces) {
+    if (textMatchesItem(place)) {
+      scoredResults.push({
+        score: scoreItem(place),
+        item: {
+          ...place,
+          _searchKind: 'place' as const,
+        },
+      });
+    }
+  }
 
-  const matchedTransport: SearchResultItem[] = localizedTransport
-    .filter((b) => textMatchesItem(b))
-    .map((b) => ({
-      id: `search-bus-${b.id}`,
-      _rawId: b.id,
-      _rawTipo: b.tipo || 'buses',
-      _searchKind: 'transport' as const,
-      tipo: b.tipo || 'buses',
-      nombre: b.empresa,
-      categoria:
-        b.tipo === 'combis'
-          ? 'Combis'
-          : b.tipo === 'autos'
-          ? 'Autos'
-          : 'Buses',
-      distanciaCorta: b.terminal || 'Celendín',
-      precioTexto: b.ruta || '',
-      rating: '5.0',
-    }));
+  for (const d of localizedDirectory) {
+    if (textMatchesItem(d)) {
+      scoredResults.push({
+        score: scoreItem(d),
+        item: {
+          id: `search-dir-${d.id}`,
+          _rawId: d.id,
+          _rawCategoria: d.categoriaRaw || d.categoria,
+          _searchKind: 'directory' as const,
+          nombre: d.nombre,
+          categoria: d.badge || d.categoria || 'Directorio',
+          distanciaCorta: d.direccion || 'Celendín',
+          precioTexto: d.rangoPrecio || d.telefono || '',
+          rating: d.rating || '0.0',
+          imagen: d.imagen,
+          desc: d.especialidad || '',
+        },
+      });
+    }
+  }
 
-  const matchedEmergencies: SearchResultItem[] = localizedEmergencies
-    .filter((e) => textMatchesItem(e))
-    .map((e) => ({
-      id: `search-sos-${e.id}`,
-      _rawId: e.id,
-      _searchKind: 'emergency' as const,
-      nombre: e.titulo,
+  for (const b of localizedTransport) {
+    const tipoLabel =
+      b.tipo === 'combis'
+        ? 'Combis'
+        : b.tipo === 'autos'
+        ? 'Autos'
+        : 'Buses';
+    const searchable: SearchableFields = {
+      ...b,
+      categoria: tipoLabel,
+    };
+    if (textMatchesItem(searchable)) {
+      scoredResults.push({
+        score: scoreItem(searchable),
+        item: {
+          id: `search-bus-${b.id}`,
+          _rawId: b.id,
+          _rawTipo: b.tipo || 'buses',
+          _searchKind: 'transport' as const,
+          tipo: b.tipo || 'buses',
+          nombre: b.empresa,
+          categoria: tipoLabel,
+          distanciaCorta: b.terminal || 'Celendín',
+          precioTexto: b.ruta || '',
+          rating: '5.0',
+        },
+      });
+    }
+  }
+
+  for (const e of localizedEmergencies) {
+    const searchable: SearchableFields = {
+      ...e,
       categoria: 'Emergencia SOS',
-      distanciaCorta: e.detalle || 'Celendín',
-      precioTexto: e.numero || '',
-      rating: '5.0',
-    }));
+    };
+    if (textMatchesItem(searchable)) {
+      scoredResults.push({
+        score: scoreItem(searchable),
+        item: {
+          id: `search-sos-${e.id}`,
+          _rawId: e.id,
+          _searchKind: 'emergency' as const,
+          nombre: e.titulo,
+          categoria: 'Emergencia SOS',
+          distanciaCorta: e.detalle || 'Celendín',
+          precioTexto: e.numero || '',
+          rating: '5.0',
+        },
+      });
+    }
+  }
 
-  return [
-    ...matchedPlaces,
-    ...matchedDirectory,
-    ...matchedTransport,
-    ...matchedEmergencies,
-  ];
+  scoredResults.sort((a, b) => b.score - a.score);
+  return scoredResults.map((entry) => entry.item);
 }

@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_REVIEWS_PER_ITEM } from '../constants/config';
-import { getColors } from '../styles/theme';
+import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizeDirectoryItem } from '../constants/i18n';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
 import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import { callPhoneNumber, openWhatsAppChat } from '../native/externalLinks';
-import {
-  normalizeCatalogTitle,
-  placeToDirectoryItemDTO,
-} from '../utils/crossCatalog';
 import ScreenHeader from '../layout/ScreenHeader';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import DirectoryCard from './directory/DirectoryCard';
@@ -34,8 +37,14 @@ type Props = BottomTabScreenProps<RootTabParamList, 'Directorio'>;
 
 export default function PortfolioScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { directoryItems, places, rateDirectoryItem, darkMode, language } =
-    useSavedPlaces();
+  const {
+    directoryItems,
+    refreshing,
+    syncPlaces,
+    rateDirectoryItem,
+    darkMode,
+    language,
+  } = useSavedPlaces();
 
   const C = getColors(darkMode);
   const isEn = language === 'en';
@@ -51,34 +60,12 @@ export default function PortfolioScreen({ route, navigation }: Props) {
   );
 
   const filteredDirectory = useMemo(() => {
-    let base: DirectoryItemDTO[];
-    if (selectedCategory === 'Todos') {
-      base = directoryItems;
-    } else if (selectedCategory === 'Artesanía') {
-      const ownArtesania = directoryItems.filter(
-        (item) => item.categoria === 'Artesanía'
-      );
-      const seenIds = new Set(ownArtesania.map((d) => d.id));
-      const seenNames = new Set(
-        ownArtesania.map((d) => normalizeCatalogTitle(d.nombre))
-      );
-      const sharedFromPlaces = places
-        .filter(
-          (p) =>
-            (p.categoria === 'Artesanía' ||
-              p.categoriaFiltro === 'Artesanía') &&
-            !seenIds.has(p.id) &&
-            !seenNames.has(normalizeCatalogTitle(p.nombre))
-        )
-        .map(placeToDirectoryItemDTO);
-      base = [...ownArtesania, ...sharedFromPlaces];
-    } else {
-      base = directoryItems.filter(
-        (item) => item.categoria === selectedCategory
-      );
-    }
+    const base =
+      selectedCategory === 'Todos'
+        ? directoryItems
+        : directoryItems.filter((item) => item.categoria === selectedCategory);
     return base.map((item) => localizeDirectoryItem(item, language));
-  }, [selectedCategory, directoryItems, places, language]);
+  }, [selectedCategory, directoryItems, language]);
 
   const {
     scrollRef,
@@ -91,12 +78,21 @@ export default function PortfolioScreen({ route, navigation }: Props) {
   } = useScrollToHighlighted([filteredDirectory]);
 
   useEffect(() => {
+    const unsubTabPress = navigation.addListener('tabPress', () => {
+      setSelectedCategory('Todos');
+      clearHighlight();
+      navigation.setParams({ returnTo: undefined });
+      void syncPlaces();
+    });
     const unsubBlur = navigation.addListener('blur', () => {
       clearHighlight();
       navigation.setParams({ returnTo: undefined });
     });
-    return () => unsubBlur();
-  }, [navigation, clearHighlight]);
+    return () => {
+      unsubTabPress();
+      unsubBlur();
+    };
+  }, [navigation, clearHighlight, syncPlaces]);
 
   useEffect(() => {
     const targetId = route?.params?.targetDirectoryId;
@@ -206,6 +202,18 @@ export default function PortfolioScreen({ route, navigation }: Props) {
         style={styles.listScroll}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setSelectedCategory('Todos');
+              clearHighlight();
+              void syncPlaces();
+            }}
+            tintColor={COLORS.primary}
+            colors={[COLORS.primary]}
+          />
+        }
       >
         {filteredDirectory.map((item) => (
           <DirectoryCard

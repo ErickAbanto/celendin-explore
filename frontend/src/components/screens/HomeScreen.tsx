@@ -72,6 +72,9 @@ export default function HomeScreen({ navigation }: Props) {
   useEffect(() => {
     const unsubTabPress = navigation.addListener('tabPress', () => {
       setLugarDetalleHome(null);
+      setSelectedCategory('Todo');
+      setSearchQuery('');
+      void syncPlaces();
     });
     const unsubBlur = navigation.addListener('blur', () => {
       setLugarDetalleHome(null);
@@ -80,7 +83,7 @@ export default function HomeScreen({ navigation }: Props) {
       unsubTabPress();
       unsubBlur();
     };
-  }, [navigation]);
+  }, [navigation, syncPlaces]);
 
   const topInset = Math.max(
     insets.top,
@@ -229,6 +232,8 @@ export default function HomeScreen({ navigation }: Props) {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
+              setSelectedCategory('Todo');
+              setSearchQuery('');
               void syncPlaces();
             }}
             tintColor={COLORS.primary}
@@ -261,7 +266,12 @@ export default function HomeScreen({ navigation }: Props) {
           contentContainerStyle={styles.chipsRow}
         />
 
-        <SavedCarousel items={filteredSavedPlaces} isEn={isEn} colors={C} />
+        <SavedCarousel
+          items={filteredSavedPlaces}
+          isEn={isEn}
+          colors={C}
+          onPressPlace={(place) => setLugarDetalleHome(place)}
+        />
 
         {featuredPlaces.length > 0 ? (
           <FeaturedCarousel
