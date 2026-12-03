@@ -1,5 +1,10 @@
 import mongoose, { Schema } from 'mongoose';
-import type { PlaceDTO, PlaceReview, PlaceTip } from '@shared/types';
+import type {
+  DeviceRatingEntry,
+  PlaceDTO,
+  PlaceReview,
+  PlaceTip,
+} from '@shared/types';
 
 export type PlaceDocument = PlaceDTO;
 
@@ -18,6 +23,14 @@ const ReviewSchema = new Schema<PlaceReview>(
     fecha: { type: String, default: 'Reciente', maxlength: 24 },
     rating: { type: Number, min: 1, max: 5, default: 5 },
     comentario: { type: String, default: '', maxlength: 180 },
+  },
+  { _id: false }
+);
+
+const DeviceRatingSchema = new Schema<DeviceRatingEntry>(
+  {
+    deviceId: { type: String, required: true, maxlength: 64 },
+    rating: { type: Number, required: true, min: 1, max: 5 },
   },
   { _id: false }
 );
@@ -44,6 +57,7 @@ const PlaceSchema = new Schema<PlaceDocument>(
     tiempoEstimado: { type: String, default: '' },
     tips: { type: TipSchema, default: () => ({}) },
     resenas: { type: [ReviewSchema], default: [] },
+    ratingsByDevice: { type: [DeviceRatingSchema], default: [] },
     desc: { type: String, required: true },
     historia: { type: String, default: '' },
     actividades: { type: String, default: '' },

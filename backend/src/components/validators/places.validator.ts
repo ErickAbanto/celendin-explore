@@ -12,6 +12,7 @@ import { cleanText, slugifyId } from '../utils/helpers';
 
 export interface FormattedReviewResult {
   rating: number;
+  deviceId: string;
   reviewEntry: PlaceReview | null;
 }
 
@@ -22,10 +23,12 @@ export function formatReviewInput(
     5,
     Math.max(1, Math.round(Number(body?.rating) || 5))
   );
+  const deviceId = cleanText(body?.deviceId || '', 64);
   const autor = cleanText(body?.autor || 'Viajero Explorador', 35);
   const comentario = cleanText(body?.comentario || '', 180);
   return {
     rating,
+    deviceId,
     reviewEntry: comentario
       ? {
           autor: autor || 'Viajero Explorador',

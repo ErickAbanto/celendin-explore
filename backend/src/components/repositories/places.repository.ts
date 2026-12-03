@@ -21,6 +21,9 @@ export const deletePlaceById = (placeId: string) =>
 export const existsPlaceById = (placeId: string) =>
   Place.exists({ id: placeId });
 
+export const findPlaceById = (placeId: string) =>
+  Place.findOne({ id: placeId });
+
 export const pushPlaceReview = (
   placeId: string,
   maxReviews: number,

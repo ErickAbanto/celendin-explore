@@ -71,7 +71,41 @@ export async function addPlaceReview(
   placeId: string,
   body: Partial<CreatePlaceReviewDTO>
 ): Promise<PlaceDTO> {
-  const { rating, reviewEntry } = formatReviewInput(body);
+  const { rating, deviceId, reviewEntry } = formatReviewInput(body);
+
+  // Calificación única por dispositivo/lugar (actualiza el voto existente sin duplicarlo)
+  if (deviceId) {
+    const place = await placesRepo.findPlaceById(placeId);
+    if (!place) {
+      throw new HttpError(404, MESSAGES.PLACE_NOT_FOUND_SHORT);
+    }
+
+    const list = Array.isArray(place.ratingsByDevice)
+      ? place.ratingsByDevice
+      : [];
+    const existing = list.find((entry) => entry.deviceId === deviceId);
+
+    if (existing) {
+      const prevRating = Number(existing.rating) || 0;
+      existing.rating = rating;
+      place.ratingSum = Math.max(0, (place.ratingSum || 0) - prevRating + rating);
+    } else {
+      list.push({ deviceId, rating });
+      place.ratingsByDevice = list;
+      place.resenasCount = (place.resenasCount || 0) + 1;
+      place.ratingSum = (place.ratingSum || 0) + rating;
+    }
+
+    place.rating = computeAverageRating(place.ratingSum, place.resenasCount);
+    await place.save();
+
+    const plain = toPlainObject<PlaceDTO>(place);
+    if (!plain) {
+      throw new HttpError(500, 'No se pudo serializar la calificación.');
+    }
+    return plain;
+  }
+
   const updateOps: UpdateQuery<PlaceDocument> = {
     $inc: { resenasCount: 1, ratingSum: rating },
   };

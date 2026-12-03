@@ -72,10 +72,11 @@ export interface SavedPlacesContextValue {
   openAdminPanel: (tab?: AdminTab) => void;
   syncPlaces: () => Promise<void>;
   toggleSaved: (placeId: string) => void;
+  deviceRatings: Record<string, number>;
   submitPlaceReview: (
     placeId: string,
     rating: number,
-    comentario: string,
+    comentario?: string,
     autor?: string
   ) => Promise<ActionResult>;
   addHomeBanner: (input: {
@@ -164,6 +165,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   const [busAgencies, setBusAgencies] = useState<TransportAgencyDTO[]>([]);
 
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [deviceRatings, setDeviceRatings] = useState<Record<string, number>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
   const [darkMode, setDarkModeState] = useState(false);
@@ -199,11 +201,20 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
         ]);
 
       if (placesRes.status === 'fulfilled' && Array.isArray(placesRes.value)) {
-        setPlaces(
-          mergeWithCatalog(placesRes.value, []).filter(
-            (p) => !deletedPlaceIdsRef.current.has(p.id)
-          )
+        const mergedPlaces = mergeWithCatalog(placesRes.value, []).filter(
+          (p) => !deletedPlaceIdsRef.current.has(p.id)
         );
+        setPlaces(mergedPlaces);
+        setDeviceRatings((prev) => {
+          const next = { ...prev };
+          for (const p of mergedPlaces) {
+            const mine = p.ratingsByDevice?.find((r) => r.deviceId === DEVICE_ID);
+            if (mine && mine.rating >= 1 && mine.rating <= 5) {
+              next[p.id] = mine.rating;
+            }
+          }
+          return next;
+        });
       }
 
       if (dirRes.status === 'fulfilled' && Array.isArray(dirRes.value)) {
@@ -509,61 +520,53 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
 
   const submitPlaceReview = async (
     placeId: string,
-    rating: number,
-    comentario: string,
-    autor?: string
+    rating: number
   ): Promise<ActionResult> => {
-    const current = places.find((item) => item.id === placeId);
-    if (current && Number(current.resenasCount ?? 0) >= MAX_REVIEWS_PER_ITEM) {
-      return {
-        ok: false,
-        error: `Límite máximo de ${MAX_REVIEWS_PER_ITEM} reseñas alcanzado.`,
-      };
-    }
-
     const cleanRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
-    const trimmedAuthor =
-      (autor || 'Viajero Explorador').trim().slice(0, 35) ||
-      'Viajero Explorador';
-    const trimmedComment = (comentario || '').trim().slice(0, 180);
-    const reviewEntry = trimmedComment
-      ? {
-          autor: trimmedAuthor,
-          fecha: 'Reciente',
-          rating: cleanRating,
-          comentario: trimmedComment,
-        }
-      : null;
+    const previousVote = deviceRatings[placeId];
+
+    setDeviceRatings((prev) => ({ ...prev, [placeId]: cleanRating }));
 
     setPlaces((prev) =>
       prev.map((item) => {
         if (item.id !== placeId) return item;
         const count = Number(item.resenasCount ?? 0);
         const prevSum = Number(item.ratingSum ?? Number(item.rating || 0) * count);
-        const nextCount = count + 1;
-        const nextSum = prevSum + cleanRating;
+        const nextCount = previousVote ? Math.max(1, count) : count + 1;
+        const nextSum = previousVote
+          ? Math.max(0, prevSum - previousVote + cleanRating)
+          : prevSum + cleanRating;
         return {
           ...item,
           resenasCount: nextCount,
           ratingSum: nextSum,
-          rating: (nextSum / nextCount).toFixed(1),
-          resenas: reviewEntry
-            ? [reviewEntry, ...(item.resenas || [])].slice(
-                0,
-                MAX_REVIEWS_PER_ITEM
-              )
-            : item.resenas || [],
+          rating: nextCount > 0 ? (nextSum / nextCount).toFixed(1) : '0.0',
         };
       })
     );
 
-    addPlaceReview(placeId, {
-      rating: cleanRating,
-      comentario: trimmedComment,
-      autor: trimmedAuthor,
-    }).catch(() => {});
-
-    return { ok: true };
+    try {
+      const updated = await addPlaceReview(placeId, {
+        rating: cleanRating,
+        deviceId: DEVICE_ID,
+      });
+      setPlaces((prev) =>
+        prev.map((item) =>
+          item.id === placeId
+            ? {
+                ...item,
+                rating: updated.rating,
+                ratingSum: updated.ratingSum,
+                resenasCount: updated.resenasCount,
+                ratingsByDevice: updated.ratingsByDevice,
+              }
+            : item
+        )
+      );
+      return { ok: true };
+    } catch {
+      return { ok: true };
+    }
   };
 
   const buildDirectoryPayload = (
@@ -820,6 +823,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       emergencyNumbers,
       busAgencies,
       savedIds,
+      deviceRatings,
       savedPlaces,
       refreshing,
       showWelcome,
@@ -862,6 +866,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       emergencyNumbers,
       busAgencies,
       savedIds,
+      deviceRatings,
       savedPlaces,
       refreshing,
       showWelcome,

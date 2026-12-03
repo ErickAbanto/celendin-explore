@@ -1,6 +1,8 @@
 import React, {
+  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -115,6 +117,9 @@ export default function AdminPanelModal() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const isUnlocked = authState === 'authenticated';
+  const isUnlockedRef = useRef(false);
+  isUnlockedRef.current = isUnlocked;
+  const wasVisibleRef = useRef(false);
 
   const [placeForm, setPlaceForm] = useState<PlaceFormState>(EMPTY_PLACE_FORM);
   const [dirForm, setDirForm] = useState<DirFormState>(EMPTY_DIR_FORM);
@@ -230,10 +235,13 @@ export default function AdminPanelModal() {
     }
   };
 
-  const handleLogoutAdmin = async () => {
+  const handleLogoutAdmin = useCallback(async () => {
     try {
       await authApi.logout();
+    } catch {
+      // Ignora errores de red al cerrar sesión; se limpia el estado local igualmente
     } finally {
+      isUnlockedRef.current = false;
       clearInMemoryCsrfToken();
       setAdminUser(null);
       setAdminStats(null);
@@ -244,7 +252,44 @@ export default function AdminPanelModal() {
       setAuthError('');
       setAuthState('unauthenticated');
     }
-  };
+  }, [rememberMe]);
+
+  const handleClosePanel = useCallback(() => {
+    if (isUnlockedRef.current) {
+      void handleLogoutAdmin();
+    }
+    setAdminVisible(false);
+  }, [handleLogoutAdmin, setAdminVisible]);
+
+  // Cierra sesión automáticamente si el panel se oculta/cierra por cualquier vía
+  useEffect(() => {
+    if (adminVisible) {
+      wasVisibleRef.current = true;
+      return;
+    }
+    if (wasVisibleRef.current) {
+      wasVisibleRef.current = false;
+      if (isUnlockedRef.current) {
+        void handleLogoutAdmin();
+      }
+    }
+  }, [adminVisible, handleLogoutAdmin]);
+
+  // En navegador web, cierra sesión si el usuario cierra o abandona la pestaña
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !isUnlocked) {
+      return;
+    }
+    const handlePageHide = () => {
+      if (isUnlockedRef.current) {
+        isUnlockedRef.current = false;
+        void authApi.logout().catch(() => undefined);
+        clearInMemoryCsrfToken();
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [isUnlocked]);
 
   const currentSourceList = useMemo<AdminEntityUnion[]>(() => {
     if (activeTab === 'places') return places;
@@ -476,50 +521,52 @@ export default function AdminPanelModal() {
     );
   }
 
-  const topPad = Math.max(insets.top, Platform.OS === 'android' ? 24 : 16);
+  const topPad = Platform.OS === 'android' ? 10 : Math.max(insets.top - 4, 12);
   const showAddButton = !(activeTab === 'perfil' && perfilSubTab === 'favoritos');
 
   return (
     <Modal
       visible={adminVisible}
       animationType="slide"
-      onRequestClose={() => setAdminVisible(false)}
+      onRequestClose={handleClosePanel}
     >
       <KeyboardAvoidingView
         style={[styles.container, { backgroundColor: C.background }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={[styles.header, { paddingTop: topPad + 10 }]}>
+        <View style={[styles.header, { paddingTop: topPad }]}>
           <View style={styles.headerTopRow}>
-            <View>
-              <View style={styles.adminBadge}>
-                <Ionicons name="shield-checkmark" size={12} color="#111827" />
-                <Text style={styles.adminBadgeText}>MODO ADMINISTRADOR</Text>
-              </View>
-              <Text style={styles.headerTitle}>Panel de Control</Text>
+            <View style={styles.adminBadge}>
+              <Ionicons name="shield-checkmark" size={12} color="#111827" />
+              <Text style={styles.adminBadgeText}>MODO ADMINISTRADOR</Text>
             </View>
 
-            <View style={styles.headerActionsRow}>
-              {isUnlocked && (
-                <Pressable
-                  style={styles.logoutBtn}
-                  accessibilityLabel="Cerrar sesión"
-                  onPress={() => {
-                    void handleLogoutAdmin();
-                  }}
-                >
-                  <Ionicons name="log-out-outline" size={18} color="#FEE2E2" />
-                </Pressable>
-              )}
-
+            {isUnlocked ? (
+              <Pressable
+                style={styles.logoutBtn}
+                accessibilityLabel="Cerrar sesión"
+                onPress={() => {
+                  void handleLogoutAdmin();
+                }}
+              >
+                <Ionicons name="log-out-outline" size={15} color="#FFFFFF" />
+                <Text style={styles.logoutBtnText}>Cerrar sesión</Text>
+              </Pressable>
+            ) : (
               <Pressable
                 style={styles.closeBtn}
-                onPress={() => setAdminVisible(false)}
+                onPress={handleClosePanel}
               >
-                <Ionicons name="close" size={18} color="#FFFFFF" />
+                <Ionicons name="close" size={16} color="#FFFFFF" />
                 <Text style={styles.closeBtnText}>Salir</Text>
               </Pressable>
-            </View>
+            )}
+          </View>
+
+          <View style={styles.headerSecondRow}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              Panel de Control
+            </Text>
           </View>
 
           {isUnlocked && adminStats && (
@@ -793,24 +840,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     gap: 4,
   },
-  closeBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
-  headerActionsRow: {
+  closeBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  headerSecondRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: 2,
     gap: 8,
   },
   logoutBtn: {
-    width: 34,
-    height: 34,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(220, 38, 38, 0.25)',
+    backgroundColor: '#DC2626',
     borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 4,
   },
+  logoutBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   statsStrip: {
     marginTop: 8,
     backgroundColor: 'rgba(0, 0, 0, 0.18)',

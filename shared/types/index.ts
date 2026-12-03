@@ -2,6 +2,11 @@ export type LanguageCode = 'es' | 'en';
 export type TransportType = 'buses' | 'combis' | 'autos';
 export type HomeDestination = 'Directorio' | 'Lugares' | 'Perfil / Offline';
 
+export interface DeviceRatingEntry {
+  deviceId: string;
+  rating: number;
+}
+
 export interface PlaceTip {
   llevar?: string;
   mejorHorario?: string;
@@ -38,6 +43,7 @@ export interface PlaceDTO {
   tiempoEstimado: string;
   tips: PlaceTip;
   resenas: PlaceReview[];
+  ratingsByDevice?: DeviceRatingEntry[];
   desc: string;
   historia?: string;
   actividades?: string;
@@ -83,6 +89,7 @@ export interface CreatePlaceReviewDTO {
   rating: number;
   comentario?: string;
   autor?: string;
+  deviceId?: string;
 }
 
 export interface DirectoryItemDTO {

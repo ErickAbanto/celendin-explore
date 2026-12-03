@@ -51,8 +51,14 @@ export default function PlaceDetailScreen({
   onBack,
 }: PlaceDetailScreenProps) {
   const insets = useSafeAreaInsets();
-  const { isSaved, toggleSaved, submitPlaceReview, darkMode, language } =
-    useSavedPlaces();
+  const {
+    isSaved,
+    toggleSaved,
+    deviceRatings,
+    submitPlaceReview,
+    darkMode,
+    language,
+  } = useSavedPlaces();
   const rawPlace = placeProp || lugar;
   const place = rawPlace ? localizePlace(rawPlace, language) : null;
   const C = getColors(darkMode);
@@ -169,9 +175,10 @@ export default function PlaceDetailScreen({
           {activeTab === 'resenas' && (
             <PlaceReviewsTab
               place={place}
+              userRating={deviceRatings[place.id] ?? 0}
               isEn={isEn}
               colors={C}
-              onSubmitReview={submitPlaceReview}
+              onRatePlace={(placeId, rating) => submitPlaceReview(placeId, rating)}
             />
           )}
         </View>
