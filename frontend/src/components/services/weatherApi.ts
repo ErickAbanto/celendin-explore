@@ -51,7 +51,7 @@ export function classifyCelendinWeather({
   if (
     (code >= 61 && code <= 67) ||
     (code >= 80 && code <= 86) ||
-    precipitation >= 0.4
+    precipitation >= 0.5
   ) {
     return {
       desc: 'Lloviendo',
@@ -62,7 +62,10 @@ export function classifyCelendinWeather({
     };
   }
 
-  if ((code >= 51 && code <= 57) || precipitation > 0.05) {
+  if (
+    ((code >= 51 && code <= 57) && cloudCover >= 75 && precipitation >= 0.2) ||
+    precipitation >= 0.25
+  ) {
     return {
       desc: 'Llovizna',
       detailEs: 'Llovizna ligera registrada actualmente en Celendín',
