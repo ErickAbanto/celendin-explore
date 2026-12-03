@@ -10,13 +10,20 @@ import type {
 
 export const PLACE_CATEGORIES: readonly string[] = [
   'Naturaleza',
+  'Miradores',
+  'Cataratas',
   'Cultura',
+  'Arqueología',
   'Artesanía',
   'Aventura',
 ];
 
 export const DIR_CATEGORIES: readonly string[] = [
   'Gastronomía',
+  'Restaurantes',
+  'Pollerías',
+  'Chocolaterías',
+  'Cafeterías',
   'Artesanía',
   'Hoteles',
 ];

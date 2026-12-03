@@ -159,7 +159,12 @@ export default function HomeScreen({ navigation }: Props) {
         hasHeart: true,
       },
       { key: 'Naturaleza', label: isEn ? 'Nature' : 'Naturaleza' },
+      { key: 'Miradores', label: isEn ? 'Viewpoints' : 'Miradores' },
+      { key: 'Cataratas', label: isEn ? 'Waterfalls' : 'Cataratas' },
       { key: 'Cultura', label: isEn ? 'Culture' : 'Cultura' },
+      { key: 'Arqueología', label: isEn ? 'Archaeology' : 'Arqueología' },
+      { key: 'Artesanía', label: isEn ? 'Crafts' : 'Artesanía' },
+      { key: 'Aventura', label: isEn ? 'Adventure' : 'Aventura' },
     ],
     [isEn]
   );

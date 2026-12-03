@@ -29,6 +29,16 @@
       "eas": {
         "projectId": "e32a587e-4576-4692-89de-6ad4f5a4da13"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0F5C41",
+          "image": "./assets/images/CELENDI-EXPLORE.png",
+          "imageWidth": 220
+        }
+      ]
+    ]
   }
 }

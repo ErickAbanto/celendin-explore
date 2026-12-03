@@ -22,6 +22,10 @@ import type { DirectoryItemDTO, RootTabParamList } from '../types/models';
 const DIRECTORY_CATEGORIES = [
   { key: 'Todos', labelEs: 'Todos', labelEn: 'All' },
   { key: 'Gastronomía', labelEs: 'Gastronomía', labelEn: 'Food' },
+  { key: 'Restaurantes', labelEs: 'Restaurantes', labelEn: 'Restaurants' },
+  { key: 'Pollerías', labelEs: 'Pollerías', labelEn: 'Grill & Chicken' },
+  { key: 'Chocolaterías', labelEs: 'Chocolaterías', labelEn: 'Chocolate' },
+  { key: 'Cafeterías', labelEs: 'Cafeterías', labelEn: 'Cafés' },
   { key: 'Artesanía', labelEs: 'Artesanía', labelEn: 'Crafts' },
   { key: 'Hoteles', labelEs: 'Hoteles', labelEn: 'Hotels' },
 ] as const;

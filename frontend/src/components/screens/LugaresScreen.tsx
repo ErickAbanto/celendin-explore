@@ -17,7 +17,16 @@ import PlaceCard from './places/PlaceCard';
 import PlaceDetailScreen from './PlaceDetailScreen';
 import type { PlaceDTO, RootTabParamList } from '../types/models';
 
-const FILTER_TABS = ['Todos', 'Naturaleza', 'Cultura', 'Artesanía', 'Aventura'];
+const FILTER_TABS = [
+  'Todos',
+  'Naturaleza',
+  'Miradores',
+  'Cataratas',
+  'Cultura',
+  'Arqueología',
+  'Artesanía',
+  'Aventura',
+];
 
 type Props = BottomTabScreenProps<RootTabParamList, 'Lugares'>;
 
