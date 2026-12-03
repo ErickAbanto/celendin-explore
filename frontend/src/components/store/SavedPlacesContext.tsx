@@ -7,6 +7,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
+import { AppState } from 'react-native';
 import { DEVICE_ID, MAX_REVIEWS_PER_ITEM } from '../constants/config';
 import {
   addDirectoryReview,
@@ -28,6 +29,12 @@ import {
 import { mergeWithCatalog, normalizePlace } from '../utils/images';
 import { normalizePhonePair } from '../utils/phone';
 import { buildSlugId } from '../utils/slug';
+import {
+  consumePendingProfilePatch,
+  loadOfflineCache,
+  queuePendingProfilePatch,
+  saveOfflineCache,
+} from '../native/offlineCache';
 import type {
   ActionResult,
   AdminTab,
@@ -177,6 +184,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
 
   const deletedPlaceIdsRef = useRef(new Set<string>());
   const deletedDirIdsRef = useRef(new Set<string>());
+  const hasHydratedCacheRef = useRef(false);
 
   const openAdminPanel = (tab: AdminTab = 'places') => {
     const safeTab: AdminTab =
@@ -190,6 +198,15 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   const syncPlaces = async (): Promise<void> => {
     setRefreshing(true);
     try {
+      const pendingPatch = await consumePendingProfilePatch();
+      if (pendingPatch) {
+        try {
+          await saveProfile(DEVICE_ID, pendingPatch);
+        } catch {
+          await queuePendingProfilePatch(pendingPatch);
+        }
+      }
+
       const [placesRes, dirRes, profileRes, bannersRes, sosRes, transportRes] =
         await Promise.allSettled([
           getPlaces(),
@@ -265,11 +282,104 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    void syncPlaces();
+    let active = true;
+    (async () => {
+      const cached = await loadOfflineCache();
+      if (active && cached) {
+        if (cached.places.length > 0) {
+          setPlaces((prev) => (prev.length > 0 ? prev : cached.places));
+        }
+        if (cached.directoryItems.length > 0) {
+          setDirectoryItems((prev) =>
+            prev.length > 0 ? prev : cached.directoryItems
+          );
+        }
+        if (cached.homeBanners.length > 0) {
+          setHomeBanners((prev) =>
+            prev.length > 0 ? prev : cached.homeBanners
+          );
+        }
+        if (cached.emergencyNumbers.length > 0) {
+          setEmergencyNumbers((prev) =>
+            prev.length > 0 ? prev : cached.emergencyNumbers
+          );
+        }
+        if (cached.busAgencies.length > 0) {
+          setBusAgencies((prev) =>
+            prev.length > 0 ? prev : cached.busAgencies
+          );
+        }
+        if (cached.savedIds.length > 0) {
+          setSavedIds((prev) => (prev.length > 0 ? prev : cached.savedIds));
+        }
+        if (Object.keys(cached.deviceRatings).length > 0) {
+          setDeviceRatings((prev) =>
+            Object.keys(prev).length > 0 ? prev : cached.deviceRatings
+          );
+        }
+        setDarkModeState(cached.darkMode);
+        setLanguageState(cached.language);
+        setOfflineReadyState(cached.offlineReady);
+      }
+      hasHydratedCacheRef.current = true;
+      if (active) {
+        void syncPlaces();
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
+  // Sincroniza automáticamente al volver a la app o si aún no hay datos cargados
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void syncPlaces();
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (places.length > 0) return;
+    const timer = setInterval(() => {
+      void syncPlaces();
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [places.length]);
+
+  useEffect(() => {
+    if (!hasHydratedCacheRef.current) return;
+    void saveOfflineCache({
+      places,
+      directoryItems,
+      homeBanners,
+      emergencyNumbers,
+      busAgencies,
+      savedIds,
+      deviceRatings,
+      darkMode,
+      language,
+      offlineReady,
+    });
+  }, [
+    places,
+    directoryItems,
+    homeBanners,
+    emergencyNumbers,
+    busAgencies,
+    savedIds,
+    deviceRatings,
+    darkMode,
+    language,
+    offlineReady,
+  ]);
+
   const persistProfilePatch = (patch: UpdateUserProfileDTO): void => {
-    saveProfile(DEVICE_ID, patch).catch(() => {});
+    saveProfile(DEVICE_ID, patch).catch(() => {
+      void queuePendingProfilePatch(patch);
+    });
   };
 
   const toggleSaved = (placeId: string): void => {
