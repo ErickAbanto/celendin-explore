@@ -535,7 +535,7 @@ export default function AdminPanelModal() {
         <SafeAreaView edges={['top']} style={styles.modalSafeTop} />
         <KeyboardAvoidingView
           style={[styles.container, { backgroundColor: C.background }]}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <View style={[styles.header, { paddingTop: 10 }]}>
           <View style={styles.headerTopRow}>

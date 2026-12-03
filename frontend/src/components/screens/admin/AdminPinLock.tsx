@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { type ComponentRef, useRef } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -42,8 +43,22 @@ export default function AdminPinLock({
   onToggleRememberMe,
   onSubmit,
 }: AdminPinLockProps) {
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+
+  const scrollIntoView = () => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
+
   return (
-    <View style={styles.container}>
+    <ScrollView
+      ref={scrollRef}
+      style={styles.scroll}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
       <View
         style={[
           styles.card,
@@ -97,6 +112,7 @@ export default function AdminPinLock({
               autoCorrect={false}
               keyboardType="email-address"
               editable={!loading}
+              onFocus={scrollIntoView}
             />
           </View>
         </View>
@@ -126,6 +142,7 @@ export default function AdminPinLock({
               autoCapitalize="none"
               autoCorrect={false}
               editable={!loading}
+              onFocus={scrollIntoView}
               onSubmitEditing={onSubmit}
             />
             <TouchableOpacity
@@ -187,16 +204,20 @@ export default function AdminPinLock({
           </Text>
         </Pressable>
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scroll: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    paddingBottom: 32,
   },
   card: {
     width: '100%',

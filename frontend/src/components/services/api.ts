@@ -58,7 +58,8 @@ export function clearInMemoryCsrfToken(): void {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timeoutMs = (options.method || 'GET').toUpperCase() === 'GET' ? 45000 : 20000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const method = (options.method || 'GET').toUpperCase();
   const isMutating =
     method === 'POST' ||
