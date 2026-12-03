@@ -57,8 +57,13 @@ export interface ThemeColors {
 export type WeatherIconName =
   | 'thunderstorm'
   | 'rainy'
+  | 'rainy-outline'
   | 'umbrella'
   | 'cloud'
+  | 'cloud-outline'
+  | 'partly-sunny'
+  | 'cloudy-night'
+  | 'moon'
   | 'sunny';
 
 export interface WeatherClassification {

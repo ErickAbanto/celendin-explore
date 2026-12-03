@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   DEFAULT_CELENDIN_WEATHER,
   fetchCelendinWeatherData,
 } from '../services/weatherApi';
 import type { WeatherData } from '../types/models';
 
-export function useCelendinWeather(intervalMs = 180000): {
+export function useCelendinWeather(intervalMs = 60000): {
   liveWeather: WeatherData;
   refreshWeather: () => Promise<void>;
 } {
@@ -29,7 +30,15 @@ export function useCelendinWeather(intervalMs = 180000): {
     const timer = setInterval(() => {
       void refreshWeather();
     }, intervalMs);
-    return () => clearInterval(timer);
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void refreshWeather();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
   }, [refreshWeather, intervalMs]);
 
   return { liveWeather, refreshWeather };

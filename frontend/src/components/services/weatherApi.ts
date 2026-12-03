@@ -36,10 +36,8 @@ export function classifyCelendinWeather({
   isDay = 1,
   precipitation = 0,
   cloudCover = 0,
-  nextHourRainProb = 0,
-  nextHourCode = 0,
 }: ClassifyWeatherInput): WeatherClassification {
-  if (code >= 95 || nextHourCode >= 95) {
+  if (code >= 95) {
     return {
       desc: 'Descargas eléctricas',
       detailEs:
@@ -51,61 +49,70 @@ export function classifyCelendinWeather({
   }
 
   if (
-    precipitation > 0.05 ||
-    (code >= 51 && code <= 67) ||
-    (code >= 80 && code <= 86)
+    (code >= 61 && code <= 67) ||
+    (code >= 80 && code <= 86) ||
+    precipitation >= 0.4
   ) {
     return {
       desc: 'Lloviendo',
-      detailEs: 'Precipitación pluvial registrada actualmente en Celendín',
-      detailEn: 'Rainfall currently recorded in Celendín',
+      detailEs: 'Lluvia registrada actualmente en Celendín',
+      detailEn: 'Rain currently recorded in Celendín',
       icon: 'rainy',
       iconColor: '#38BDF8',
     };
   }
 
-  if (
-    nextHourRainProb >= 60 ||
-    (nextHourCode >= 51 && nextHourCode <= 86) ||
-    (cloudCover >= 88 && nextHourRainProb >= 40)
-  ) {
+  if ((code >= 51 && code <= 57) || precipitation > 0.05) {
     return {
-      desc: 'Por llover',
-      detailEs: `Cielo cargado con ${nextHourRainProb}% de probabilidad de lluvia próxima`,
-      detailEn: `Heavy clouds with ${nextHourRainProb}% chance of upcoming rain`,
-      icon: 'umbrella',
+      desc: 'Llovizna',
+      detailEs: 'Llovizna ligera registrada actualmente en Celendín',
+      detailEn: 'Light drizzle currently recorded in Celendín',
+      icon: 'rainy-outline',
       iconColor: '#60A5FA',
     };
   }
 
-  if (
-    code === 1 ||
-    code === 2 ||
-    code === 3 ||
-    code === 45 ||
-    code === 48 ||
-    cloudCover >= 25
-  ) {
+  if (code === 45 || code === 48) {
+    return {
+      desc: 'Neblina',
+      detailEs: 'Neblina o bancos de niebla en la provincia de Celendín',
+      detailEn: 'Fog or mist in Celendín province',
+      icon: 'cloud-outline',
+      iconColor: '#CBD5E1',
+    };
+  }
+
+  if (code === 3 || (code === 2 && cloudCover >= 75)) {
     return {
       desc: 'Nublado',
-      detailEs: `Cielo nublado sobre la provincia de Celendín (${cloudCover}% nubosidad)`,
-      detailEn: `Cloudy sky over Celendín province (${cloudCover}% cloud cover)`,
+      detailEs: `Cielo cubierto sobre la provincia de Celendín (${cloudCover}% nubosidad)`,
+      detailEn: `Overcast sky over Celendín province (${cloudCover}% cloud cover)`,
       icon: 'cloud',
       iconColor: '#E2E8F0',
     };
   }
 
+  if (code === 1 || code === 2 || cloudCover >= 25) {
+    return {
+      desc: 'Parcialmente nublado',
+      detailEs: `Cielo parcialmente nublado en Celendín (${cloudCover}% nubosidad)`,
+      detailEn: `Partly cloudy sky in Celendín (${cloudCover}% cloud cover)`,
+      icon: isDay === 0 ? 'cloudy-night' : 'partly-sunny',
+      iconColor: '#FBBF24',
+    };
+  }
+
   return {
-    desc: 'Soleado',
+    desc: isDay === 0 ? 'Despejado' : 'Soleado',
     detailEs:
       isDay === 0
-        ? 'Cielo despejado en la provincia de Celendín'
-        : 'Cielo despejado y soleado en la provincia de Celendín',
+        ? 'Cielo despejado actualmente en la provincia de Celendín'
+        : 'Cielo despejado y soleado actualmente en Celendín',
     detailEn:
       isDay === 0
-        ? 'Clear sky in Celendín province'
-        : 'Clear and sunny sky in Celendín province',
-    icon: 'sunny',
+        ? 'Clear sky currently in Celendín province'
+        : 'Clear and sunny sky currently in Celendín',
+    icon: isDay === 0 ? 'moon' : 'sunny',
     iconColor: '#FBBF24',
   };
 }
@@ -154,7 +161,9 @@ export async function fetchCelendinWeatherData(): Promise<
   Partial<WeatherData> | null
 > {
   try {
-    const res = await fetch(CELENDIN_WEATHER_URL);
+    const res = await fetch(`${CELENDIN_WEATHER_URL}&_ts=${Date.now()}`, {
+      cache: 'no-store',
+    });
     const data = (await res.json()) as OpenMeteoResponse;
     const cur = data?.current;
     if (!cur) throw new Error('Sin datos ECMWF');
@@ -222,7 +231,10 @@ export async function fetchCelendinWeatherData(): Promise<
       updatedAt: nowTime,
     };
   } catch {
-    const resBackup = await fetch(CELENDIN_WTTR_BACKUP_URL);
+    const resBackup = await fetch(
+      `${CELENDIN_WTTR_BACKUP_URL}&_ts=${Date.now()}`,
+      { cache: 'no-store' }
+    );
     const wData = (await resBackup.json()) as WttrResponse;
     const cc = wData?.current_condition?.[0];
     const today = wData?.weather?.[0];
@@ -252,6 +264,10 @@ export async function fetchCelendinWeatherData(): Promise<
       icon: classified.icon,
       iconColor: classified.iconColor,
       windspeed: Math.round(Number(cc.windspeedKmph ?? 11)),
+      updatedAt: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     };
   }
 }

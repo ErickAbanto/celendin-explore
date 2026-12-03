@@ -235,6 +235,7 @@ export default function HomeScreen({ navigation }: Props) {
               setSelectedCategory('Todo');
               setSearchQuery('');
               void syncPlaces();
+              void refreshWeather();
             }}
             tintColor={COLORS.primary}
             colors={[COLORS.primary]}
