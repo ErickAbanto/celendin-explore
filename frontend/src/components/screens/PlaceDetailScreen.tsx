@@ -95,6 +95,7 @@ export default function PlaceDetailScreen({
   return (
     <View style={[styles.container, { backgroundColor: C.card }]}>
       <StatusBar barStyle="light-content" />
+      <View style={[styles.notchBar, { height: topInset }]} />
 
       <ScrollView
         style={styles.scroll}
@@ -243,6 +244,7 @@ export default function PlaceDetailScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  notchBar: { backgroundColor: '#0F5C41', width: '100%' },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: 20 },
   tabsBar: {

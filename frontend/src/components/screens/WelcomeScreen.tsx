@@ -24,12 +24,17 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
   const C = getColors(darkMode);
   const isEn = language === 'en';
 
+  const topInset = Math.max(
+    insets.top,
+    Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 4 : 16
+  );
   const bottomPadding =
     Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 18) + 8;
 
   return (
     <View style={[styles.root, { backgroundColor: C.card }]}>
       <StatusBar barStyle="light-content" />
+      <View style={[styles.notchBar, { height: topInset }]} />
 
       <View style={styles.imageContainer}>
         <Image
@@ -87,6 +92,7 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  notchBar: { backgroundColor: '#0F5C41', width: '100%' },
   imageContainer: {
     flex: 1.15,
     width: '100%',

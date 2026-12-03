@@ -36,7 +36,7 @@ export default function PlaceHero({
 }: PlaceHeroProps) {
   return (
     <>
-      <View style={[styles.heroWrap, { height: 195 + topInset }]}>
+      <View style={styles.heroWrap}>
         <PlaceImage
           source={imageSource}
           style={styles.heroImage}
@@ -47,7 +47,7 @@ export default function PlaceHero({
           iconColor="rgba(255,255,255,0.55)"
         />
 
-        <View style={[styles.heroTopBar, { paddingTop: topInset + 8 }]}>
+        <View style={styles.heroTopBar}>
           <TouchableOpacity
             style={styles.backPillBtn}
             activeOpacity={0.85}
@@ -99,6 +99,7 @@ const styles = StyleSheet.create({
   heroWrap: {
     position: 'relative',
     width: '100%',
+    height: 210,
     backgroundColor: '#0A2E20',
     overflow: 'hidden',
   },
@@ -125,6 +126,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingTop: 12,
     paddingHorizontal: 16,
   },
   heroTopRight: { flexDirection: 'row', gap: 8 },
