@@ -1,15 +1,18 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 
 const RENDER_URL = 'https://celendin-explore.onrender.com';
 
 function resolveApiUrl(): string {
-  const configured = (process.env.EXPO_PUBLIC_API_URL || RENDER_URL).trim() || RENDER_URL;
+  const configured =
+    (process.env.EXPO_PUBLIC_API_URL || RENDER_URL).trim() || RENDER_URL;
+  const isLocalConfigured =
+    /^https?:\/\/(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)(:\d+)?$/i.test(
+      configured
+    );
 
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     const host = window.location.hostname;
-    const isLocalConfigured = /^https?:\/\/(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)(:\d+)?$/i.test(
-      configured
-    );
     // En navegador local, alinea el hostname para que las cookies HttpOnly SameSite=Lax sean same-site
     if (
       isLocalConfigured &&
@@ -18,6 +21,15 @@ function resolveApiUrl(): string {
         /^\d+\.\d+\.\d+\.\d+$/.test(host))
     ) {
       return `http://${host}:3000`;
+    }
+  }
+
+  // En Expo Go (Android/iOS), usa automáticamente la IP actual de Metro si está en modo local
+  if (Platform.OS !== 'web' && isLocalConfigured) {
+    const hostUri = Constants.expoConfig?.hostUri;
+    const metroHost = hostUri ? hostUri.split(':')[0]?.trim() : '';
+    if (metroHost && /^\d+\.\d+\.\d+\.\d+$/.test(metroHost)) {
+      return `http://${metroHost}:3000`;
     }
   }
 
