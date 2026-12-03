@@ -5,6 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/CELENDI-EXPLORE.png",
+    "splash": {
+      "image": "./assets/images/CELENDI-EXPLORE.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F5C41"
+    },
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
@@ -13,10 +18,8 @@
     "android": {
       "package": "com.celendin.explore",
       "adaptiveIcon": {
-        "backgroundColor": "#07070F",
-        "foregroundImage": "./assets/images/CELENDI-EXPLORE.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#0F5C41",
+        "foregroundImage": "./assets/images/CELENDI-EXPLORE.png"
       }
     },
     "web": {
