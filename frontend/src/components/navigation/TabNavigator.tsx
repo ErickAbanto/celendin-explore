@@ -1,6 +1,9 @@
 import React from 'react';
-import { Platform, Pressable, StatusBar, StyleSheet, View } from 'react-native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import {
+  createBottomTabNavigator,
+  type BottomTabBarProps,
+} from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import HomeScreen from '../screens/HomeScreen';
@@ -12,6 +15,96 @@ import { useSavedPlaces } from '../store/SavedPlacesContext';
 import type { RootTabParamList } from '../types/models';
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
+
+function getTabIconName(
+  routeName: keyof RootTabParamList,
+  focused: boolean
+): keyof typeof Ionicons.glyphMap {
+  if (routeName === 'Inicio') return focused ? 'compass' : 'compass-outline';
+  if (routeName === 'Lugares') return focused ? 'location' : 'location-outline';
+  if (routeName === 'Directorio') {
+    return focused ? 'restaurant' : 'restaurant-outline';
+  }
+  return focused ? 'person' : 'person-outline';
+}
+
+function CustomTabBar({
+  state,
+  descriptors,
+  navigation,
+  darkMode,
+  bottomPad,
+}: BottomTabBarProps & { darkMode: boolean; bottomPad: number }) {
+  const activeBg = darkMode ? 'rgba(52, 211, 153, 0.16)' : '#E6F4EE';
+  const activeColor = darkMode ? '#34D399' : COLORS.primary;
+  const inactiveColor = darkMode ? '#9CA3AF' : '#6B7280';
+
+  return (
+    <View
+      style={[
+        styles.tabBarContainer,
+        {
+          backgroundColor: darkMode ? '#0B1411' : '#FFFFFF',
+          borderTopColor: darkMode ? '#1D2D27' : '#E5E7EB',
+          paddingBottom: bottomPad,
+          shadowOpacity: darkMode ? 0.35 : 0.06,
+        },
+      ]}
+    >
+      {state.routes.map((route, index) => {
+        const { options } = descriptors[route.key];
+        const isFocused = state.index === index;
+        const label =
+          typeof options.tabBarLabel === 'string'
+            ? options.tabBarLabel
+            : options.title ?? route.name;
+        const color = isFocused ? activeColor : inactiveColor;
+        const iconName = getTabIconName(
+          route.name as keyof RootTabParamList,
+          isFocused
+        );
+
+        const onPress = () => {
+          const event = navigation.emit({
+            type: 'tabPress',
+            target: route.key,
+            canPreventDefault: true,
+          });
+          if (!isFocused && !event.defaultPrevented) {
+            navigation.navigate(route.name);
+          }
+        };
+
+        const onLongPress = () => {
+          navigation.emit({
+            type: 'tabLongPress',
+            target: route.key,
+          });
+        };
+
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="button"
+            accessibilityState={isFocused ? { selected: true } : {}}
+            accessibilityLabel={options.tabBarAccessibilityLabel}
+            onPress={onPress}
+            onLongPress={onLongPress}
+            style={[
+              styles.tabPill,
+              isFocused && { backgroundColor: activeBg },
+            ]}
+          >
+            <Ionicons name={iconName} size={20} color={color} />
+            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
@@ -28,7 +121,14 @@ export default function TabNavigator() {
 
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
+      tabBar={(props) => (
+        <CustomTabBar
+          {...props}
+          darkMode={darkMode}
+          bottomPad={bottomPad}
+        />
+      )}
+      screenOptions={{
         headerStatusBarHeight: topInset,
         headerStyle: {
           backgroundColor: COLORS.primary,
@@ -41,75 +141,7 @@ export default function TabNavigator() {
           fontSize: 17,
         },
         headerTintColor: '#FFFFFF',
-        tabBarStyle: {
-          backgroundColor: darkMode ? '#0B1411' : '#FFFFFF',
-          borderTopColor: darkMode ? '#1D2D27' : '#E5E7EB',
-          borderTopWidth: 1,
-          height: 74 + bottomPad,
-          paddingBottom: bottomPad,
-          paddingTop: 8,
-          paddingHorizontal: 6,
-          elevation: 10,
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: darkMode ? 0.35 : 0.06,
-          shadowRadius: 8,
-        },
-        tabBarItemStyle: {
-          borderRadius: 14,
-          marginHorizontal: 4,
-          marginVertical: 4,
-          paddingVertical: 6,
-          minHeight: 54,
-          justifyContent: 'center',
-          alignItems: 'center',
-          overflow: 'hidden',
-        },
-        tabBarActiveBackgroundColor: darkMode
-          ? 'rgba(52, 211, 153, 0.16)'
-          : '#E6F4EE',
-        tabBarLabelStyle: {
-          fontSize: 11.5,
-          fontWeight: '700',
-          lineHeight: 14,
-          marginTop: 3,
-          marginBottom: 2,
-        },
-        tabBarActiveTintColor: darkMode ? '#34D399' : COLORS.primary,
-        tabBarInactiveTintColor: darkMode ? '#9CA3AF' : '#6B7280',
-        tabBarButton: (props) => (
-          <Pressable
-            onPress={props.onPress}
-            onLongPress={props.onLongPress}
-            style={props.style}
-            accessibilityRole={props.accessibilityRole}
-            accessibilityState={props.accessibilityState}
-            accessibilityLabel={props.accessibilityLabel}
-            testID={props.testID}
-            android_ripple={{ color: 'transparent' }}
-          >
-            {props.children}
-          </Pressable>
-        ),
-        tabBarIcon: ({ focused, color }) => {
-          let iconName: keyof typeof Ionicons.glyphMap = 'compass-outline';
-          if (route.name === 'Inicio') {
-            iconName = focused ? 'compass' : 'compass-outline';
-          } else if (route.name === 'Lugares') {
-            iconName = focused ? 'location' : 'location-outline';
-          } else if (route.name === 'Directorio') {
-            iconName = focused ? 'restaurant' : 'restaurant-outline';
-          } else if (route.name === 'Perfil / Offline') {
-            iconName = focused ? 'person' : 'person-outline';
-          }
-
-          return (
-            <View style={styles.iconWrap}>
-              <Ionicons name={iconName} size={20} color={color} />
-            </View>
-          );
-        },
-      })}
+      }}
     >
       <Tab.Screen
         name="Inicio"
@@ -152,9 +184,30 @@ export default function TabNavigator() {
 }
 
 const styles = StyleSheet.create({
-  iconWrap: {
-    height: 24,
+  tabBarContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingHorizontal: 10,
+    gap: 6,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowRadius: 8,
+  },
+  tabPill: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    gap: 3,
+  },
+  tabLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    lineHeight: 14,
   },
 });
