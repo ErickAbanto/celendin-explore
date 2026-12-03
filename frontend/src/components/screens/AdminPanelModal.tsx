@@ -18,7 +18,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+} from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
   EMPTY_BUS_FORM,
@@ -68,7 +71,6 @@ type AdminAuthState =
   | 'authenticated';
 
 export default function AdminPanelModal() {
-  const insets = useSafeAreaInsets();
   const [uploadedFileName, setUploadedFileName] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [tempLinkText, setTempLinkText] = useState('');
@@ -521,7 +523,6 @@ export default function AdminPanelModal() {
     );
   }
 
-  const topPad = Platform.OS === 'android' ? 10 : Math.max(insets.top - 4, 12);
   const showAddButton = !(activeTab === 'perfil' && perfilSubTab === 'favoritos');
 
   return (
@@ -530,11 +531,13 @@ export default function AdminPanelModal() {
       animationType="slide"
       onRequestClose={handleClosePanel}
     >
-      <KeyboardAvoidingView
-        style={[styles.container, { backgroundColor: C.background }]}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={[styles.header, { paddingTop: topPad }]}>
+      <SafeAreaProvider>
+        <SafeAreaView edges={['top']} style={styles.modalSafeTop} />
+        <KeyboardAvoidingView
+          style={[styles.container, { backgroundColor: C.background }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={[styles.header, { paddingTop: 10 }]}>
           <View style={styles.headerTopRow}>
             <View style={styles.adminBadge}>
               <Ionicons name="shield-checkmark" size={12} color="#111827" />
@@ -795,13 +798,16 @@ export default function AdminPanelModal() {
             </ScrollView>
           </View>
         )}
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+        <SafeAreaView edges={['bottom']} style={{ backgroundColor: C.background }} />
+      </SafeAreaProvider>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  modalSafeTop: { backgroundColor: '#0F5C41' },
   header: {
     backgroundColor: '#0F5C41',
     paddingHorizontal: 16,
