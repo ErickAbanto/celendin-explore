@@ -7,6 +7,10 @@ import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace, tr } from '../constants/i18n';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
 import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
+import {
+  directoryItemToPlaceDTO,
+  normalizeCatalogTitle,
+} from '../utils/crossCatalog';
 import ScreenHeader from '../layout/ScreenHeader';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import PlaceCard from './places/PlaceCard';
@@ -19,8 +23,15 @@ type Props = BottomTabScreenProps<RootTabParamList, 'Lugares'>;
 
 export default function LugaresScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const { places, syncPlaces, toggleSaved, isSaved, darkMode, language } =
-    useSavedPlaces();
+  const {
+    places,
+    directoryItems,
+    syncPlaces,
+    toggleSaved,
+    isSaved,
+    darkMode,
+    language,
+  } = useSavedPlaces();
 
   const C = getColors(darkMode);
   const isEn = language === 'en';
@@ -35,16 +46,37 @@ export default function LugaresScreen({ route, navigation }: Props) {
   );
 
   const filteredPlaces = useMemo(() => {
-    const base =
-      selectedCategory === 'Todos'
-        ? places
-        : places.filter(
-            (item) =>
-              item.categoria === selectedCategory ||
-              item.categoriaFiltro === selectedCategory
-          );
+    let base: PlaceDTO[];
+    if (selectedCategory === 'Todos') {
+      base = places;
+    } else if (selectedCategory === 'Artesanía') {
+      const ownArtesania = places.filter(
+        (item) =>
+          item.categoria === 'Artesanía' ||
+          item.categoriaFiltro === 'Artesanía'
+      );
+      const seenIds = new Set(ownArtesania.map((p) => p.id));
+      const seenNames = new Set(
+        ownArtesania.map((p) => normalizeCatalogTitle(p.nombre))
+      );
+      const sharedFromDir = directoryItems
+        .filter(
+          (d) =>
+            d.categoria === 'Artesanía' &&
+            !seenIds.has(d.id) &&
+            !seenNames.has(normalizeCatalogTitle(d.nombre))
+        )
+        .map(directoryItemToPlaceDTO);
+      base = [...ownArtesania, ...sharedFromDir];
+    } else {
+      base = places.filter(
+        (item) =>
+          item.categoria === selectedCategory ||
+          item.categoriaFiltro === selectedCategory
+      );
+    }
     return base.map((item) => localizePlace(item, language));
-  }, [places, selectedCategory, language]);
+  }, [places, directoryItems, selectedCategory, language]);
 
   const {
     scrollRef,
