@@ -4,7 +4,7 @@
     "slug": "celendin-explore",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/images/CELENDI-EXPLORE.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
@@ -14,13 +14,13 @@
       "package": "com.celendin.explore",
       "adaptiveIcon": {
         "backgroundColor": "#07070F",
-        "foregroundImage": "./assets/android-icon-foreground.png",
+        "foregroundImage": "./assets/images/CELENDI-EXPLORE.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/images/CELENDI-EXPLORE.png"
     },
     "extra": {
       "eas": {
