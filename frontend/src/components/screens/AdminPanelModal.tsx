@@ -278,14 +278,15 @@ export default function AdminPanelModal() {
       clearInMemoryCsrfToken();
       setAdminUser(null);
       setAdminStats(null);
-      setRememberMe(false);
-      setEmailInput('');
-      void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(() => undefined);
+      if (!rememberMe) {
+        setEmailInput('');
+        void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(() => undefined);
+      }
       setPasswordInput('');
       setAuthError('');
       setAuthState('unauthenticated');
     }
-  }, []);
+  }, [rememberMe]);
 
   const handleClosePanel = useCallback(() => {
     if (isUnlockedRef.current && !rememberMe) {
