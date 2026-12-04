@@ -1,5 +1,5 @@
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
-import type { ScrollView } from 'react-native';
+import type { FlatList, ScrollView } from 'react-native';
 
 export function useScrollToHighlighted(
   deps: readonly unknown[] = [],
@@ -64,6 +64,76 @@ export function useScrollToHighlighted(
     setHighlightedId,
     registerItemY,
     resetYMap,
+    clearHighlight,
+  };
+}
+
+export function useFlatListScrollToHighlighted<T extends { id: string }>(
+  items: readonly T[]
+) {
+  const flatListRef = useRef<FlatList<T> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingTargetId, setPendingTargetId] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedId) return undefined;
+    const timer = setTimeout(() => setHighlightedId(null), 2800);
+    return () => clearTimeout(timer);
+  }, [highlightedId]);
+
+  useEffect(() => {
+    if (!pendingTargetId) return undefined;
+    const index = items.findIndex((item) => item.id === pendingTargetId);
+    if (index < 0) return undefined;
+
+    const timer = setTimeout(() => {
+      flatListRef.current?.scrollToIndex({
+        index,
+        animated: true,
+        viewPosition: 0.1,
+      });
+      setPendingTargetId(null);
+    }, 80);
+
+    return () => clearTimeout(timer);
+  }, [pendingTargetId, items]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, []);
+
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      flatListRef.current?.scrollToOffset({
+        offset: info.averageItemLength * info.index,
+        animated: true,
+      });
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => {
+        flatListRef.current?.scrollToIndex({
+          index: info.index,
+          animated: true,
+          viewPosition: 0.1,
+        });
+      }, 120);
+    },
+    []
+  );
+
+  const clearHighlight = useCallback(() => {
+    setPendingTargetId(null);
+    setHighlightedId(null);
+  }, []);
+
+  return {
+    flatListRef,
+    setPendingTargetId,
+    highlightedId,
+    setHighlightedId,
+    handleScrollToIndexFailed,
     clearHighlight,
   };
 }

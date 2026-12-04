@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,7 +26,7 @@ export interface SavedPlacesSliderProps {
   onPressPlace: (place: PlaceDTO) => void;
 }
 
-export default function SavedPlacesSlider({
+function SavedPlacesSlider({
   savedPlaces,
   cardWidth,
   isEn,
@@ -93,6 +94,7 @@ export default function SavedPlacesSlider({
           showsHorizontalScrollIndicator={false}
           snapToInterval={savedCardStep}
           decelerationRate="fast"
+          removeClippedSubviews={Platform.OS === 'android'}
           onMomentumScrollEnd={handleSavedScroll}
           contentContainerStyle={styles.savedCarouselContent}
         >
@@ -183,6 +185,8 @@ export default function SavedPlacesSlider({
     </View>
   );
 }
+
+export default memo(SavedPlacesSlider);
 
 const styles = StyleSheet.create({
   savedSection: { marginTop: 18 },

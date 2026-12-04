@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Platform, StatusBar } from 'react-native';
 import {
   DarkTheme,
@@ -7,6 +7,7 @@ import {
   type Theme,
 } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { enableFreeze, enableScreens } from 'react-native-screens';
 import TabNavigator from './src/components/navigation/TabNavigator';
 import WelcomeScreen from './src/components/screens/WelcomeScreen';
 import AdminPanelModal from './src/components/screens/AdminPanelModal';
@@ -16,8 +17,12 @@ import {
 } from './src/components/store/SavedPlacesContext';
 import { getColors } from './src/components/styles/theme';
 
+enableScreens(true);
+enableFreeze(true);
+
 function AppContent() {
-  const { showWelcome, setShowWelcome, darkMode } = useSavedPlaces();
+  const { showWelcome, setShowWelcome, darkMode, adminVisible } =
+    useSavedPlaces();
   const C = getColors(darkMode);
   const baseTheme = darkMode ? DarkTheme : DefaultTheme;
 
@@ -37,17 +42,20 @@ function AppContent() {
     }
   }, []);
 
-  const navTheme: Theme = {
-    ...baseTheme,
-    colors: {
-      ...baseTheme.colors,
-      background: C.background,
-      card: C.card,
-      text: C.textMain,
-      border: C.border,
-      primary: C.primary,
-    },
-  };
+  const navTheme: Theme = useMemo(
+    () => ({
+      ...baseTheme,
+      colors: {
+        ...baseTheme.colors,
+        background: C.background,
+        card: C.card,
+        text: C.textMain,
+        border: C.border,
+        primary: C.primary,
+      },
+    }),
+    [baseTheme, C.background, C.card, C.textMain, C.border, C.primary]
+  );
 
   return (
     <>
@@ -57,7 +65,7 @@ function AppContent() {
       ) : (
         <NavigationContainer theme={navTheme}>
           <TabNavigator />
-          <AdminPanelModal />
+          {adminVisible ? <AdminPanelModal /> : null}
         </NavigationContainer>
       )}
     </>

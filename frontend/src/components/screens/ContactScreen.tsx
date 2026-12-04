@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -53,11 +53,18 @@ export default function ContactScreen({ route, navigation }: Props) {
 
   const C = getColors(darkMode);
   const isEn = language === 'en';
-  const savedPlaces = rawSavedPlaces.map((p) => localizePlace(p, language));
-  const emergencyNumbers = rawEmergencyNumbers.map((e) =>
-    localizeEmergency(e, language)
+  const savedPlaces = useMemo(
+    () => rawSavedPlaces.map((p) => localizePlace(p, language)),
+    [rawSavedPlaces, language]
   );
-  const busAgencies = rawBusAgencies.map((b) => localizeTransport(b, language));
+  const emergencyNumbers = useMemo(
+    () => rawEmergencyNumbers.map((e) => localizeEmergency(e, language)),
+    [rawEmergencyNumbers, language]
+  );
+  const busAgencies = useMemo(
+    () => rawBusAgencies.map((b) => localizeTransport(b, language)),
+    [rawBusAgencies, language]
+  );
 
   const [sosModalVisible, setSosModalVisible] = useState(false);
   const [transportModalType, setTransportModalType] =

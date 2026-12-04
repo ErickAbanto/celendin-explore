@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -21,12 +21,12 @@ export interface PlaceCardProps {
   isEn: boolean;
   language: LanguageCode;
   colors: ThemeColors;
-  onLayout: (event: LayoutChangeEvent) => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
   onToggleSaved: (id: string) => void;
   onPressDetail: (place: PlaceDTO) => void;
 }
 
-export default function PlaceCard({
+function PlaceCard({
   item,
   saved,
   isHighlighted,
@@ -167,6 +167,8 @@ export default function PlaceCard({
     </View>
   );
 }
+
+export default memo(PlaceCard);
 
 const styles = StyleSheet.create({
   placeCard: {

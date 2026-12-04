@@ -1,4 +1,5 @@
 import React, {
+  memo,
   type ComponentRef,
   useEffect,
   useMemo,
@@ -7,6 +8,7 @@ import React, {
 } from 'react';
 import {
   Dimensions,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,7 +34,7 @@ export interface SavedCarouselProps {
   onPressPlace?: (place: PlaceDTO) => void;
 }
 
-export default function SavedCarousel({
+function SavedCarousel({
   items,
   isEn,
   colors,
@@ -159,6 +161,7 @@ export default function SavedCarousel({
         snapToAlignment="start"
         bounces={false}
         overScrollMode="never"
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={styles.savedCarouselContent}
         onScrollBeginDrag={() => {
           if (wrapTimerRef.current) clearTimeout(wrapTimerRef.current);
@@ -233,6 +236,8 @@ export default function SavedCarousel({
     </View>
   );
 }
+
+export default memo(SavedCarousel);
 
 const styles = StyleSheet.create({
   sectionBlock: { marginTop: 16 },

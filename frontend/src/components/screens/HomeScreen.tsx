@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   RefreshControl,
@@ -74,7 +74,6 @@ export default function HomeScreen({ navigation }: Props) {
       setLugarDetalleHome(null);
       setSelectedCategory('Todo');
       setSearchQuery('');
-      void syncPlaces();
     });
     const unsubBlur = navigation.addListener('blur', () => {
       setLugarDetalleHome(null);
@@ -83,7 +82,7 @@ export default function HomeScreen({ navigation }: Props) {
       unsubTabPress();
       unsubBlur();
     };
-  }, [navigation, syncPlaces]);
+  }, [navigation]);
 
   const topInset = Math.max(
     insets.top,
@@ -172,42 +171,50 @@ export default function HomeScreen({ navigation }: Props) {
     [isEn]
   );
 
-  const handleFeaturedPress = (item: SearchResultItem) => {
-    if (item._searchKind === 'directory') {
-      navigation.navigate('Directorio', {
-        returnTo: 'Inicio',
-        targetDirectoryId: item._rawId,
-        targetCategory: item._rawCategoria,
-        targetNonce: Date.now(),
-      });
-    } else if (item._searchKind === 'transport') {
-      navigation.navigate('Perfil / Offline', {
-        returnTo: 'Inicio',
-        targetSection: 'transport',
-        targetTransportType: item._rawTipo || item.tipo || 'buses',
-        targetTransportId: item._rawId,
-        targetNonce: Date.now(),
-      });
-    } else if (item._searchKind === 'emergency') {
-      navigation.navigate('Perfil / Offline', {
-        returnTo: 'Inicio',
-        targetSection: 'sos',
-        targetEmergencyId: item._rawId,
-        targetNonce: Date.now(),
-      });
-    } else if (isSearching) {
-      navigation.navigate('Lugares', {
-        returnTo: 'Inicio',
-        targetPlaceId: item.id,
-        targetPlaceName: item.nombre,
-        targetCategory: item.categoriaRaw || item.categoria,
-        targetNonce: Date.now(),
-      });
-    } else {
-      const targetPlace = places.find((p) => p.id === item.id);
-      if (targetPlace) setLugarDetalleHome(targetPlace);
-    }
-  };
+  const handleFeaturedPress = useCallback(
+    (item: SearchResultItem) => {
+      if (item._searchKind === 'directory') {
+        navigation.navigate('Directorio', {
+          returnTo: 'Inicio',
+          targetDirectoryId: item._rawId,
+          targetCategory: item._rawCategoria,
+          targetNonce: Date.now(),
+        });
+      } else if (item._searchKind === 'transport') {
+        navigation.navigate('Perfil / Offline', {
+          returnTo: 'Inicio',
+          targetSection: 'transport',
+          targetTransportType: item._rawTipo || item.tipo || 'buses',
+          targetTransportId: item._rawId,
+          targetNonce: Date.now(),
+        });
+      } else if (item._searchKind === 'emergency') {
+        navigation.navigate('Perfil / Offline', {
+          returnTo: 'Inicio',
+          targetSection: 'sos',
+          targetEmergencyId: item._rawId,
+          targetNonce: Date.now(),
+        });
+      } else if (isSearching) {
+        navigation.navigate('Lugares', {
+          returnTo: 'Inicio',
+          targetPlaceId: item.id,
+          targetPlaceName: item.nombre,
+          targetCategory: item.categoriaRaw || item.categoria,
+          targetNonce: Date.now(),
+        });
+      } else {
+        const targetPlace = places.find((p) => p.id === item.id);
+        if (targetPlace) setLugarDetalleHome(targetPlace);
+      }
+    },
+    [navigation, isSearching, places]
+  );
+
+  const handlePressSeeAll = useCallback(
+    () => navigation.navigate('Lugares'),
+    [navigation]
+  );
 
   if (lugarDetalleHome) {
     const currentPlace =
@@ -234,7 +241,7 @@ export default function HomeScreen({ navigation }: Props) {
             onRefresh={() => {
               setSelectedCategory('Todo');
               setSearchQuery('');
-              void syncPlaces();
+              void syncPlaces(true);
               void refreshWeather();
             }}
             tintColor={COLORS.primary}
@@ -280,7 +287,7 @@ export default function HomeScreen({ navigation }: Props) {
             isSearching={isSearching}
             isEn={isEn}
             colors={C}
-            onPressSeeAll={() => navigation.navigate('Lugares')}
+            onPressSeeAll={handlePressSeeAll}
             onPressItem={handleFeaturedPress}
           />
         ) : (

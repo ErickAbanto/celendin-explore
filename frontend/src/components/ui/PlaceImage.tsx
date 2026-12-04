@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   Image,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -21,7 +22,7 @@ export interface PlaceImageProps {
   iconColor?: string;
 }
 
-export default function PlaceImage({
+function PlaceImage({
   source,
   style,
   placeholderStyle,
@@ -31,7 +32,15 @@ export default function PlaceImage({
   iconColor,
 }: PlaceImageProps) {
   if (source) {
-    return <Image source={source} style={style} resizeMode="cover" />;
+    return (
+      <Image
+        source={source}
+        style={style}
+        resizeMode="cover"
+        resizeMethod={Platform.OS === 'android' ? 'resize' : 'auto'}
+        fadeDuration={Platform.OS === 'android' ? 120 : 0}
+      />
+    );
   }
 
   return (
@@ -49,6 +58,8 @@ export default function PlaceImage({
     </View>
   );
 }
+
+export default memo(PlaceImage);
 
 const styles = StyleSheet.create({
   placeholder: {

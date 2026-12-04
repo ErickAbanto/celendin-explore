@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -17,13 +17,13 @@ export interface DirectoryCardProps {
   isHighlighted: boolean;
   isEn: boolean;
   colors: ThemeColors;
-  onLayout: (event: LayoutChangeEvent) => void;
+  onLayout?: (event: LayoutChangeEvent) => void;
   onPressRate: (item: DirectoryItemDTO) => void;
   onCall: (item: DirectoryItemDTO) => void;
   onWhatsApp: (item: DirectoryItemDTO) => void;
 }
 
-export default function DirectoryCard({
+function DirectoryCard({
   item,
   isHighlighted,
   isEn,
@@ -149,6 +149,8 @@ export default function DirectoryCard({
     </View>
   );
 }
+
+export default memo(DirectoryCard);
 
 const styles = StyleSheet.create({
   card: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },

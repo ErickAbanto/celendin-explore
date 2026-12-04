@@ -28,7 +28,7 @@ function getTabIconName(
   return focused ? 'person' : 'person-outline';
 }
 
-function CustomTabBar({
+const CustomTabBar = React.memo(function CustomTabBar({
   state,
   descriptors,
   navigation,
@@ -104,7 +104,7 @@ function CustomTabBar({
       })}
     </View>
   );
-}
+});
 
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
@@ -121,6 +121,7 @@ export default function TabNavigator() {
 
   return (
     <Tab.Navigator
+      detachInactiveScreens
       tabBar={(props) => (
         <CustomTabBar
           {...props}
@@ -129,6 +130,8 @@ export default function TabNavigator() {
         />
       )}
       screenOptions={{
+        lazy: true,
+        freezeOnBlur: true,
         headerStatusBarHeight: topInset,
         headerStyle: {
           backgroundColor: COLORS.primary,

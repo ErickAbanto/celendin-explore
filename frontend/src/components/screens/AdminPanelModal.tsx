@@ -22,6 +22,7 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
   EMPTY_BUS_FORM,
@@ -63,6 +64,8 @@ import type {
   SosFormState,
   TransportAgencyDTO,
 } from '../types/models';
+
+const ADMIN_REMEMBER_KEY = '@celendin_explore_admin_remember_v1';
 
 type AdminAuthState =
   | 'checking'
@@ -176,6 +179,26 @@ export default function AdminPanelModal() {
 
     (async () => {
       try {
+        const storedRemember = await AsyncStorage.getItem(
+          ADMIN_REMEMBER_KEY
+        ).catch(() => null);
+        if (!cancelled && storedRemember) {
+          try {
+            const parsed = JSON.parse(storedRemember) as {
+              rememberMe?: boolean;
+              email?: string;
+            };
+            if (parsed.rememberMe) {
+              setRememberMe(true);
+              if (typeof parsed.email === 'string' && parsed.email) {
+                setEmailInput(parsed.email);
+              }
+            }
+          } catch {
+            // Ignora formato inválido en almacenamiento local
+          }
+        }
+
         const status = await authApi.getSession();
         if (cancelled) return;
         if (status.authenticated && status.user?.role === 'admin') {
@@ -222,6 +245,14 @@ export default function AdminPanelModal() {
       setAdminUser(res.user);
       setAuthState('authenticated');
       setPasswordInput('');
+      if (rememberMe) {
+        void AsyncStorage.setItem(
+          ADMIN_REMEMBER_KEY,
+          JSON.stringify({ rememberMe: true, email })
+        ).catch(() => undefined);
+      } else {
+        void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(() => undefined);
+      }
       const stats = await authApi.getAdminStats().catch(() => null);
       if (stats) setAdminStats(stats);
     } catch (err) {
@@ -247,23 +278,23 @@ export default function AdminPanelModal() {
       clearInMemoryCsrfToken();
       setAdminUser(null);
       setAdminStats(null);
-      if (!rememberMe) {
-        setEmailInput('');
-      }
+      setRememberMe(false);
+      setEmailInput('');
+      void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(() => undefined);
       setPasswordInput('');
       setAuthError('');
       setAuthState('unauthenticated');
     }
-  }, [rememberMe]);
+  }, []);
 
   const handleClosePanel = useCallback(() => {
-    if (isUnlockedRef.current) {
+    if (isUnlockedRef.current && !rememberMe) {
       void handleLogoutAdmin();
     }
     setAdminVisible(false);
-  }, [handleLogoutAdmin, setAdminVisible]);
+  }, [handleLogoutAdmin, rememberMe, setAdminVisible]);
 
-  // Cierra sesión automáticamente si el panel se oculta/cierra por cualquier vía
+  // Cierra sesión automáticamente si el panel se oculta/cierra sin "Recordarme"
   useEffect(() => {
     if (adminVisible) {
       wasVisibleRef.current = true;
@@ -271,15 +302,20 @@ export default function AdminPanelModal() {
     }
     if (wasVisibleRef.current) {
       wasVisibleRef.current = false;
-      if (isUnlockedRef.current) {
+      if (isUnlockedRef.current && !rememberMe) {
         void handleLogoutAdmin();
       }
     }
-  }, [adminVisible, handleLogoutAdmin]);
+  }, [adminVisible, handleLogoutAdmin, rememberMe]);
 
-  // En navegador web, cierra sesión si el usuario cierra o abandona la pestaña
+  // En navegador web, cierra sesión al abandonar la pestaña solo si no marcó "Recordarme"
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || !isUnlocked) {
+    if (
+      Platform.OS !== 'web' ||
+      typeof window === 'undefined' ||
+      !isUnlocked ||
+      rememberMe
+    ) {
       return;
     }
     const handlePageHide = () => {
@@ -291,7 +327,7 @@ export default function AdminPanelModal() {
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => window.removeEventListener('pagehide', handlePageHide);
-  }, [isUnlocked]);
+  }, [isUnlocked, rememberMe]);
 
   const currentSourceList = useMemo<AdminEntityUnion[]>(() => {
     if (activeTab === 'places') return places;

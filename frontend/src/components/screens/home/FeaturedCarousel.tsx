@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { memo, useCallback } from 'react';
 import {
+  FlatList,
+  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
+  type ListRenderItemInfo,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getPlaceImageSource } from '../../utils/images';
@@ -22,7 +24,7 @@ export interface FeaturedCarouselProps {
   onPressItem: (item: SearchResultItem) => void;
 }
 
-export default function FeaturedCarousel({
+function FeaturedCarousel({
   items,
   isSearching,
   isEn,
@@ -30,6 +32,105 @@ export default function FeaturedCarousel({
   onPressSeeAll,
   onPressItem,
 }: FeaturedCarouselProps) {
+  const keyExtractor = useCallback(
+    (item: SearchResultItem) => `static-card-${item.id}`,
+    []
+  );
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<SearchResultItem>) => {
+      const imgSource = getPlaceImageSource(item);
+      return (
+        <Pressable
+          style={[
+            styles.featuredCard,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          onPress={() => onPressItem(item)}
+        >
+          <View
+            style={[
+              styles.featuredImgBox,
+              { backgroundColor: colors.cardAlt || '#E5E7EB' },
+            ]}
+          >
+            <PlaceImage
+              source={imgSource}
+              style={styles.featuredImg}
+              placeholderStyle={styles.featuredImg}
+              iconSize={26}
+              mutedColor={colors.textMuted}
+            />
+          </View>
+
+          <View
+            style={[
+              styles.featuredCardBody,
+              { backgroundColor: colors.card },
+            ]}
+          >
+            <View style={styles.featuredMetaTopRow}>
+              <View
+                style={[
+                  styles.catPillClean,
+                  { backgroundColor: colors.primarySoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.featuredCatText,
+                    { color: colors.primaryLight },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.categoria}
+                </Text>
+              </View>
+              <StarRatingRow
+                rating={item.rating}
+                size={11}
+                activeColor="#F59E0B"
+                mutedColor={colors.textMuted}
+                textColor={colors.text}
+                textStyle={styles.ratingText}
+              />
+            </View>
+
+            <Text
+              style={[styles.featuredTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {item.nombre}
+            </Text>
+
+            <View style={styles.featuredFooterMeta}>
+              <View style={styles.featuredDistRow}>
+                <Ionicons
+                  name="location-outline"
+                  size={12}
+                  color={colors.primaryLight}
+                />
+                <Text
+                  style={[
+                    styles.featuredDistText,
+                    { color: colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {item.distanciaCorta}
+                </Text>
+              </View>
+              <Text style={styles.featuredPriceText}>
+                {item.precioTexto}
+              </Text>
+            </View>
+          </View>
+        </Pressable>
+      );
+    },
+    [colors, onPressItem]
+  );
+
   return (
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHeaderRow}>
@@ -54,106 +155,24 @@ export default function FeaturedCarousel({
         </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <FlatList
         horizontal
+        data={items}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.featuredCarouselContent}
-      >
-        {items.map((item) => {
-          const imgSource = getPlaceImageSource(item);
-          return (
-            <Pressable
-              key={`static-card-${item.id}`}
-              style={[
-                styles.featuredCard,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-              onPress={() => onPressItem(item)}
-            >
-              <View
-                style={[
-                  styles.featuredImgBox,
-                  { backgroundColor: colors.cardAlt || '#E5E7EB' },
-                ]}
-              >
-                <PlaceImage
-                  source={imgSource}
-                  style={styles.featuredImg}
-                  placeholderStyle={styles.featuredImg}
-                  iconSize={26}
-                  mutedColor={colors.textMuted}
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.featuredCardBody,
-                  { backgroundColor: colors.card },
-                ]}
-              >
-                <View style={styles.featuredMetaTopRow}>
-                  <View
-                    style={[
-                      styles.catPillClean,
-                      { backgroundColor: colors.primarySoft },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.featuredCatText,
-                        { color: colors.primaryLight },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.categoria}
-                    </Text>
-                  </View>
-                  <StarRatingRow
-                    rating={item.rating}
-                    size={11}
-                    activeColor="#F59E0B"
-                    mutedColor={colors.textMuted}
-                    textColor={colors.text}
-                    textStyle={styles.ratingText}
-                  />
-                </View>
-
-                <Text
-                  style={[styles.featuredTitle, { color: colors.text }]}
-                  numberOfLines={1}
-                >
-                  {item.nombre}
-                </Text>
-
-                <View style={styles.featuredFooterMeta}>
-                  <View style={styles.featuredDistRow}>
-                    <Ionicons
-                      name="location-outline"
-                      size={12}
-                      color={colors.primaryLight}
-                    />
-                    <Text
-                      style={[
-                        styles.featuredDistText,
-                        { color: colors.textSecondary },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.distanciaCorta}
-                    </Text>
-                  </View>
-                  <Text style={styles.featuredPriceText}>
-                    {item.precioTexto}
-                  </Text>
-                </View>
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+        initialNumToRender={3}
+        maxToRenderPerBatch={3}
+        updateCellsBatchingPeriod={50}
+        windowSize={3}
+        removeClippedSubviews={Platform.OS === 'android'}
+      />
     </View>
   );
 }
+
+export default memo(FeaturedCarousel);
 
 const styles = StyleSheet.create({
   sectionBlock: { marginTop: 16 },

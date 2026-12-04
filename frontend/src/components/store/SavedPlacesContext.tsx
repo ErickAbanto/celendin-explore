@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -77,7 +78,7 @@ export interface SavedPlacesContextValue {
   setAdminVisible: React.Dispatch<React.SetStateAction<boolean>>;
   adminInitialTab: AdminTab;
   openAdminPanel: (tab?: AdminTab) => void;
-  syncPlaces: () => Promise<void>;
+  syncPlaces: (force?: boolean) => Promise<void>;
   toggleSaved: (placeId: string) => void;
   deviceRatings: Record<string, number>;
   submitPlaceReview: (
@@ -185,101 +186,119 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   const deletedPlaceIdsRef = useRef(new Set<string>());
   const deletedDirIdsRef = useRef(new Set<string>());
   const hasHydratedCacheRef = useRef(false);
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const lastSyncAtRef = useRef(0);
+  const cacheSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const openAdminPanel = (tab: AdminTab = 'places') => {
+  const openAdminPanel = useCallback((tab: AdminTab = 'places') => {
     const safeTab: AdminTab =
       tab === 'places' || tab === 'directory' || tab === 'perfil'
         ? tab
         : 'places';
     setAdminInitialTab(safeTab);
     setAdminVisible(true);
-  };
+  }, []);
 
-  const syncPlaces = async (): Promise<void> => {
-    setRefreshing(true);
-    try {
-      const pendingPatch = await consumePendingProfilePatch();
-      if (pendingPatch) {
-        try {
-          await saveProfile(DEVICE_ID, pendingPatch);
-        } catch {
-          await queuePendingProfilePatch(pendingPatch);
-        }
-      }
-
-      const [placesRes, dirRes, profileRes, bannersRes, sosRes, transportRes] =
-        await Promise.allSettled([
-          getPlaces(),
-          getDirectory(),
-          getProfile(DEVICE_ID),
-          bannersApi.list(),
-          emergenciesApi.list(),
-          transportApi.list(),
-        ]);
-
-      if (placesRes.status === 'fulfilled' && Array.isArray(placesRes.value)) {
-        const mergedPlaces = mergeWithCatalog(placesRes.value, []).filter(
-          (p) => !deletedPlaceIdsRef.current.has(p.id)
-        );
-        setPlaces(mergedPlaces);
-        setDeviceRatings((prev) => {
-          const next = { ...prev };
-          for (const p of mergedPlaces) {
-            const mine = p.ratingsByDevice?.find((r) => r.deviceId === DEVICE_ID);
-            if (mine && mine.rating >= 1 && mine.rating <= 5) {
-              next[p.id] = mine.rating;
-            }
-          }
-          return next;
-        });
-      }
-
-      if (dirRes.status === 'fulfilled' && Array.isArray(dirRes.value)) {
-        const cleanDir = dirRes.value
-          .filter(
-            (item) =>
-              item &&
-              item.nombre &&
-              !deletedDirIdsRef.current.has(item.id)
-          )
-          .map(normalizeDirectoryItem);
-        setDirectoryItems(cleanDir);
-      }
-
-      if (bannersRes.status === 'fulfilled' && Array.isArray(bannersRes.value)) {
-        setHomeBanners(bannersRes.value);
-      }
-      if (sosRes.status === 'fulfilled' && Array.isArray(sosRes.value)) {
-        setEmergencyNumbers(sosRes.value);
-      }
-      if (
-        transportRes.status === 'fulfilled' &&
-        Array.isArray(transportRes.value)
-      ) {
-        setBusAgencies(transportRes.value);
-      }
-
-      if (profileRes.status === 'fulfilled' && profileRes.value) {
-        const prof = profileRes.value;
-        if (Array.isArray(prof.savedPlaceIds)) {
-          setSavedIds(prof.savedPlaceIds);
-        }
-        if (typeof prof.darkMode === 'boolean') {
-          setDarkModeState(prof.darkMode);
-        }
-        if (prof.language === 'es' || prof.language === 'en') {
-          setLanguageState(prof.language);
-        }
-        if (typeof prof.offlineReady === 'boolean') {
-          setOfflineReadyState(prof.offlineReady);
-        }
-      }
-    } catch {
-      // Mantiene datos locales
-    } finally {
-      setRefreshing(false);
+  const syncPlaces = useCallback(async (force = false): Promise<void> => {
+    if (syncInFlightRef.current) {
+      return syncInFlightRef.current;
     }
-  };
+    const now = Date.now();
+    if (!force && lastSyncAtRef.current > 0 && now - lastSyncAtRef.current < 45000) {
+      return;
+    }
+
+    const run = (async () => {
+      setRefreshing(true);
+      try {
+        const pendingPatch = await consumePendingProfilePatch();
+        if (pendingPatch) {
+          try {
+            await saveProfile(DEVICE_ID, pendingPatch);
+          } catch {
+            await queuePendingProfilePatch(pendingPatch);
+          }
+        }
+
+        const [placesRes, dirRes, profileRes, bannersRes, sosRes, transportRes] =
+          await Promise.allSettled([
+            getPlaces(),
+            getDirectory(),
+            getProfile(DEVICE_ID),
+            bannersApi.list(),
+            emergenciesApi.list(),
+            transportApi.list(),
+          ]);
+
+        if (placesRes.status === 'fulfilled' && Array.isArray(placesRes.value)) {
+          const mergedPlaces = mergeWithCatalog(placesRes.value, []).filter(
+            (p) => !deletedPlaceIdsRef.current.has(p.id)
+          );
+          setPlaces(mergedPlaces);
+          setDeviceRatings((prev) => {
+            const next = { ...prev };
+            for (const p of mergedPlaces) {
+              const mine = p.ratingsByDevice?.find((r) => r.deviceId === DEVICE_ID);
+              if (mine && mine.rating >= 1 && mine.rating <= 5) {
+                next[p.id] = mine.rating;
+              }
+            }
+            return next;
+          });
+        }
+
+        if (dirRes.status === 'fulfilled' && Array.isArray(dirRes.value)) {
+          const cleanDir = dirRes.value
+            .filter(
+              (item) =>
+                item &&
+                item.nombre &&
+                !deletedDirIdsRef.current.has(item.id)
+            )
+            .map(normalizeDirectoryItem);
+          setDirectoryItems(cleanDir);
+        }
+
+        if (bannersRes.status === 'fulfilled' && Array.isArray(bannersRes.value)) {
+          setHomeBanners(bannersRes.value);
+        }
+        if (sosRes.status === 'fulfilled' && Array.isArray(sosRes.value)) {
+          setEmergencyNumbers(sosRes.value);
+        }
+        if (
+          transportRes.status === 'fulfilled' &&
+          Array.isArray(transportRes.value)
+        ) {
+          setBusAgencies(transportRes.value);
+        }
+
+        if (profileRes.status === 'fulfilled' && profileRes.value) {
+          const prof = profileRes.value;
+          if (Array.isArray(prof.savedPlaceIds)) {
+            setSavedIds(prof.savedPlaceIds);
+          }
+          if (typeof prof.darkMode === 'boolean') {
+            setDarkModeState(prof.darkMode);
+          }
+          if (prof.language === 'es' || prof.language === 'en') {
+            setLanguageState(prof.language);
+          }
+          if (typeof prof.offlineReady === 'boolean') {
+            setOfflineReadyState(prof.offlineReady);
+          }
+        }
+        lastSyncAtRef.current = Date.now();
+      } catch {
+        // Mantiene datos locales
+      } finally {
+        syncInFlightRef.current = null;
+        setRefreshing(false);
+      }
+    })();
+
+    syncInFlightRef.current = run;
+    return run;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -351,18 +370,24 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hasHydratedCacheRef.current) return;
-    void saveOfflineCache({
-      places,
-      directoryItems,
-      homeBanners,
-      emergencyNumbers,
-      busAgencies,
-      savedIds,
-      deviceRatings,
-      darkMode,
-      language,
-      offlineReady,
-    });
+    if (cacheSaveTimerRef.current) clearTimeout(cacheSaveTimerRef.current);
+    cacheSaveTimerRef.current = setTimeout(() => {
+      void saveOfflineCache({
+        places,
+        directoryItems,
+        homeBanners,
+        emergencyNumbers,
+        busAgencies,
+        savedIds,
+        deviceRatings,
+        darkMode,
+        language,
+        offlineReady,
+      });
+    }, 800);
+    return () => {
+      if (cacheSaveTimerRef.current) clearTimeout(cacheSaveTimerRef.current);
+    };
   }, [
     places,
     directoryItems,
@@ -920,9 +945,16 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
+
   const savedPlaces = useMemo(
-    () => places.filter((p) => savedIds.includes(p.id)),
-    [places, savedIds]
+    () => places.filter((p) => savedIdSet.has(p.id)),
+    [places, savedIdSet]
+  );
+
+  const isSaved = useCallback(
+    (id: string) => savedIdSet.has(id),
+    [savedIdSet]
   );
 
   const value = useMemo<SavedPlacesContextValue>(
@@ -967,7 +999,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       addBusAgency,
       editBusAgency,
       removeBusAgency,
-      isSaved: (id: string) => savedIds.includes(id),
+      isSaved,
     }),
     [
       places,
@@ -985,6 +1017,9 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       offlineReady,
       adminVisible,
       adminInitialTab,
+      openAdminPanel,
+      syncPlaces,
+      isSaved,
     ]
   );
 

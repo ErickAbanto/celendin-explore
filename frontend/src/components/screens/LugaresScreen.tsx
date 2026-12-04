@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  FlatList,
   Platform,
   RefreshControl,
-  ScrollView,
   StatusBar,
   StyleSheet,
   View,
+  type ListRenderItemInfo,
 } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,7 +14,7 @@ import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace, tr } from '../constants/i18n';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
-import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
+import { useFlatListScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import ScreenHeader from '../layout/ScreenHeader';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import PlaceCard from './places/PlaceCard';
@@ -69,14 +70,13 @@ export default function LugaresScreen({ route, navigation }: Props) {
   }, [places, selectedCategory, language]);
 
   const {
-    scrollRef,
+    flatListRef,
     setPendingTargetId,
     highlightedId,
     setHighlightedId,
-    registerItemY,
-    resetYMap,
+    handleScrollToIndexFailed,
     clearHighlight,
-  } = useScrollToHighlighted([filteredPlaces]);
+  } = useFlatListScrollToHighlighted(filteredPlaces);
 
   const topInset = Math.max(
     insets.top,
@@ -114,7 +114,6 @@ export default function LugaresScreen({ route, navigation }: Props) {
 
     setLugarDetalle(null);
     if (nextCat !== selectedCategory) {
-      resetYMap();
       setSelectedCategory(nextCat);
     }
     setPendingTargetId(resolvedId || null);
@@ -134,7 +133,6 @@ export default function LugaresScreen({ route, navigation }: Props) {
     places,
     selectedCategory,
     navigation,
-    resetYMap,
     setPendingTargetId,
     setHighlightedId,
   ]);
@@ -145,7 +143,6 @@ export default function LugaresScreen({ route, navigation }: Props) {
       setSelectedCategory('Todos');
       clearHighlight();
       navigation.setParams({ returnTo: undefined });
-      void syncPlaces();
     });
     const unsubBlur = navigation.addListener('blur', () => {
       setLugarDetalle(null);
@@ -156,11 +153,29 @@ export default function LugaresScreen({ route, navigation }: Props) {
       unsubTabPress();
       unsubBlur();
     };
-  }, [navigation, clearHighlight, syncPlaces]);
+  }, [navigation, clearHighlight]);
 
   const chipItems = useMemo<ChipItem[]>(
     () => FILTER_TABS.map((cat) => ({ key: cat, label: tr(cat, language) })),
     [language]
+  );
+
+  const keyExtractor = useCallback((item: PlaceDTO) => item.id, []);
+
+  const renderPlaceItem = useCallback(
+    ({ item }: ListRenderItemInfo<PlaceDTO>) => (
+      <PlaceCard
+        item={item}
+        saved={isSaved(item.id)}
+        isHighlighted={highlightedId === item.id}
+        isEn={isEn}
+        language={language}
+        colors={C}
+        onToggleSaved={toggleSaved}
+        onPressDetail={setLugarDetalle}
+      />
+    ),
+    [isSaved, highlightedId, isEn, language, C, toggleSaved]
   );
 
   if (lugarDetalle) {
@@ -192,7 +207,6 @@ export default function LugaresScreen({ route, navigation }: Props) {
           items={chipItems}
           selectedKey={selectedCategory}
           onSelect={(cat) => {
-            if (cat !== selectedCategory) resetYMap();
             clearHighlight();
             setSelectedCategory(cat);
           }}
@@ -200,39 +214,33 @@ export default function LugaresScreen({ route, navigation }: Props) {
         />
       </ScreenHeader>
 
-      <ScrollView
-        ref={scrollRef}
+      <FlatList
+        ref={flatListRef}
+        data={filteredPlaces}
+        keyExtractor={keyExtractor}
+        renderItem={renderPlaceItem}
         style={styles.listScroll}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        updateCellsBatchingPeriod={50}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               setSelectedCategory('Todos');
               clearHighlight();
-              void syncPlaces();
+              void syncPlaces(true);
             }}
             tintColor={COLORS.primary}
             colors={[COLORS.primary]}
           />
         }
-      >
-        {filteredPlaces.map((item) => (
-          <PlaceCard
-            key={item.id}
-            item={item}
-            saved={isSaved(item.id)}
-            isHighlighted={highlightedId === item.id}
-            isEn={isEn}
-            language={language}
-            colors={C}
-            onLayout={(e) => registerItemY(item.id, e.nativeEvent.layout.y)}
-            onToggleSaved={toggleSaved}
-            onPressDetail={setLugarDetalle}
-          />
-        ))}
-      </ScrollView>
+      />
     </View>
   );
 }

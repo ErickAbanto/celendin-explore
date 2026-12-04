@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   StyleSheet,
   Text,
@@ -19,7 +19,7 @@ export interface StarRatingRowProps {
   textStyle?: StyleProp<TextStyle>;
 }
 
-export default function StarRatingRow({
+function StarRatingRow({
   rating,
   size = 12,
   activeColor = '#F5A623',
@@ -47,6 +47,8 @@ export default function StarRatingRow({
     </View>
   );
 }
+
+export default memo(StarRatingRow);
 
 const styles = StyleSheet.create({
   row: {
