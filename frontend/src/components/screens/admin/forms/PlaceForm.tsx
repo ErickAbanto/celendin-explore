@@ -22,7 +22,10 @@ import {
   getCurrentUserCoordinates,
   requestLocationPermission,
 } from '../../../native/platformPermissions';
-import { resolvePlaceMapLink } from '../../../services/api';
+import {
+  geocodePlaceInGoogle,
+  resolvePlaceMapLink,
+} from '../../../services/api';
 import { estimatePlaceMetricsFromCelendin } from '../../../native/offlineMapStorage';
 import { getGoogleMapsEmbedUrl } from '../../../utils/maps';
 import {
@@ -109,7 +112,9 @@ export default function PlaceForm({
   useEffect(() => {
     const nombreTrim = form.nombre.trim();
     if (!nombreTrim || manualMapsQueryRef.current) return;
-    const ubTrim = form.ubicacion.trim();
+    const ubTrim = form.ubicacion
+      .replace(/[·,]\s*Cajamarca.*$/i, '')
+      .trim();
     const nextQuery = ubTrim
       ? `${nombreTrim}, ${ubTrim}, Cajamarca, Perú`
       : `${nombreTrim}, Celendín, Cajamarca, Perú`;
@@ -129,10 +134,11 @@ export default function PlaceForm({
     const timer = setTimeout(() => {
       void (async () => {
         setLocating(true);
-        setCoordHint('Buscando coordenadas...');
+        setCoordHint('Buscando coordenadas en Google Maps...');
         try {
           const geo = await geocodePlaceWithDetails(
-            `${trimmed}, Celendín, Cajamarca, Perú`
+            `${trimmed}, Celendín, Cajamarca, Perú`,
+            geocodePlaceInGoogle
           );
           if (!cancelled && geo && !manualCoordsRef.current) {
             setForm((p) => ({
@@ -195,7 +201,8 @@ export default function PlaceForm({
             (await geocodePlaceWithDetails(
               /celend[ií]n|cajamarca|per[uú]/i.test(trimmed)
                 ? trimmed
-                : `${trimmed}, Celendín, Cajamarca, Perú`
+                : `${trimmed}, Celendín, Cajamarca, Perú`,
+              geocodePlaceInGoogle
             ));
 
           if (cancelled) return;
@@ -434,7 +441,7 @@ export default function PlaceForm({
         );
         return;
       }
-      const result = await geocodePlaceWithDetails(query);
+      const result = await geocodePlaceWithDetails(query, geocodePlaceInGoogle);
       if (result) {
         manualCoordsRef.current = false;
         setForm((p) => ({

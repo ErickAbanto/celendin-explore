@@ -6,6 +6,21 @@ import type {
 } from '@shared/types';
 import * as placesService from '../services/places.service';
 
+export async function geocodeGooglePlace(
+  req: Request<Record<string, string>, unknown, { query?: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const result = await placesService.geocodePlaceInGoogleMaps(
+      req.body?.query || ''
+    );
+    res.json(result);
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function resolveMapLink(
   req: Request<Record<string, string>, unknown, { url?: string }>,
   res: Response,

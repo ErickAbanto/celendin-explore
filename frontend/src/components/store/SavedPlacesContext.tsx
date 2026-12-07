@@ -19,9 +19,11 @@ import {
   deleteDirectoryItem,
   deletePlace,
   emergenciesApi,
+  geocodePlaceInGoogle,
   getDirectory,
   getPlaces,
   getProfile,
+  resolvePlaceMapLink,
   saveProfile,
   transportApi,
   updateDirectoryItem,
@@ -44,6 +46,7 @@ import {
 import {
   clearOfflineMapStorage,
   downloadOfflineProvinceMap,
+  estimatePlaceMetricsFromCelendin,
   fetchAndCacheAllPlaceRoutes,
   fetchAndCacheCelendinStreets,
   fetchSingleRoadRoute,
@@ -60,8 +63,9 @@ import {
 import {
   CELENDIN_CENTER,
   extractCoordsFromMapInput,
-  geocodePlaceByQuery,
+  geocodePlaceWithDetails,
   resolvePlaceCoordinates,
+  reverseGeocodeCoords,
 } from '../utils/offlineMapMath';
 import type {
   ActionResult,
@@ -821,21 +825,140 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     };
   };
 
+  const enrichPlaceInputBeforeSave = async (
+    rawInput: Partial<PlaceFormState>,
+    isNew: boolean
+  ): Promise<{ error?: string; enriched?: Partial<PlaceFormState> }> => {
+    const nombre = String(rawInput?.nombre || '').trim();
+    const desc = String(rawInput?.desc || '').trim();
+    if (!nombre || !desc) {
+      return {
+        error: isNew
+          ? 'Completa el nombre y la descripción.'
+          : 'Nombre y descripción son obligatorios.',
+      };
+    }
+
+    const next: Partial<PlaceFormState> = { ...rawInput };
+    const mapUrl = String(next.mapEmbedUrl || '').trim();
+    const mapsQuery = String(next.mapsQuery || '').trim();
+
+    let latNum = Number(next.lat);
+    let lngNum = Number(next.lng);
+    let hasCoords =
+      String(next.lat || '').trim() !== '' &&
+      String(next.lng || '').trim() !== '' &&
+      Number.isFinite(latNum) &&
+      Number.isFinite(lngNum) &&
+      Math.abs(latNum) <= 90 &&
+      Math.abs(lngNum) <= 180;
+
+    if (!hasCoords) {
+      const fromText = extractCoordsFromMapInput(mapUrl || mapsQuery);
+      if (fromText) {
+        latNum = fromText.latitude;
+        lngNum = fromText.longitude;
+        hasCoords = true;
+      } else if (
+        /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps|google\.com\/maps)/i.test(
+          mapUrl
+        )
+      ) {
+        const resolved = await resolvePlaceMapLink(mapUrl).catch(() => null);
+        if (
+          resolved &&
+          typeof resolved.lat === 'number' &&
+          typeof resolved.lng === 'number'
+        ) {
+          latNum = resolved.lat;
+          lngNum = resolved.lng;
+          hasCoords = true;
+        }
+      }
+    }
+
+    let geoShortLoc: string | undefined;
+    let geoFullLoc: string | undefined;
+
+    if (!hasCoords) {
+      const searchQ =
+        mapsQuery ||
+        [nombre, String(next.ubicacion || '').trim(), 'Celendín, Cajamarca, Perú']
+          .filter(Boolean)
+          .join(', ');
+      const geo = await geocodePlaceWithDetails(searchQ, geocodePlaceInGoogle);
+      if (geo) {
+        latNum = geo.latitude;
+        lngNum = geo.longitude;
+        hasCoords = true;
+        geoShortLoc = geo.shortLoc;
+        geoFullLoc = geo.fullLoc;
+      }
+    }
+
+    if (hasCoords) {
+      next.lat = String(Number(latNum.toFixed(6)));
+      next.lng = String(Number(lngNum.toFixed(6)));
+
+      if (
+        !String(next.ubicacion || '').trim() ||
+        !String(next.direccionCorta || '').trim()
+      ) {
+        const rev = geoFullLoc
+          ? { shortLoc: geoShortLoc || 'Celendín', fullLoc: geoFullLoc }
+          : await reverseGeocodeCoords(latNum, lngNum);
+        if (!String(next.ubicacion || '').trim()) {
+          next.ubicacion = rev?.fullLoc || 'Celendín, Cajamarca';
+        }
+        if (!String(next.direccionCorta || '').trim()) {
+          next.direccionCorta = rev?.shortLoc || 'Celendín';
+        }
+      }
+
+      if (
+        !String(next.distanciaCorta || '').trim() ||
+        !String(next.altitudTexto || '').trim() ||
+        !String(next.tiempoEstimado || '').trim()
+      ) {
+        const metrics = await estimatePlaceMetricsFromCelendin({
+          latitude: latNum,
+          longitude: lngNum,
+        }).catch(() => null);
+        if (metrics) {
+          if (!String(next.distanciaCorta || '').trim()) {
+            next.distanciaCorta = metrics.distanciaCorta;
+          }
+          if (!String(next.altitudTexto || '').trim() && metrics.altitudTexto) {
+            next.altitudTexto = metrics.altitudTexto;
+          }
+          if (!String(next.tiempoEstimado || '').trim()) {
+            next.tiempoEstimado = metrics.tiempoEstimado;
+          }
+        }
+      }
+    }
+
+    if (!String(next.ubicacion || '').trim()) {
+      next.ubicacion = 'Celendín, Cajamarca';
+    }
+    if (!String(next.direccionCorta || '').trim()) {
+      next.direccionCorta = 'Celendín';
+    }
+
+    return { enriched: next };
+  };
+
   const addNewPlace = async (
     input: Partial<PlaceFormState>
   ): Promise<ActionResult> => {
-    const { error, payload } = buildPlacePayload(input, true);
-    if (error || !payload) return { ok: false, error };
+    const { error: enrichError, enriched } = await enrichPlaceInputBeforeSave(
+      input,
+      true
+    );
+    if (enrichError || !enriched) return { ok: false, error: enrichError };
 
-    if (payload.lat === undefined || payload.lng === undefined) {
-      const geo = await geocodePlaceByQuery(
-        payload.mapsQuery || `${payload.nombre}, ${payload.ubicacion}, Celendín`
-      );
-      if (geo) {
-        payload.lat = geo.latitude;
-        payload.lng = geo.longitude;
-      }
-    }
+    const { error, payload } = buildPlacePayload(enriched, true);
+    if (error || !payload) return { ok: false, error };
 
     const newPlace: CreatePlaceDTO = {
       ...payload,
@@ -875,18 +998,14 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     placeId: string,
     input: Partial<PlaceFormState>
   ): Promise<ActionResult> => {
-    const { error, payload } = buildPlacePayload(input, false);
-    if (error || !payload) return { ok: false, error };
+    const { error: enrichError, enriched } = await enrichPlaceInputBeforeSave(
+      input,
+      false
+    );
+    if (enrichError || !enriched) return { ok: false, error: enrichError };
 
-    if (payload.lat === undefined || payload.lng === undefined) {
-      const geo = await geocodePlaceByQuery(
-        payload.mapsQuery || `${payload.nombre}, ${payload.ubicacion}, Celendín`
-      );
-      if (geo) {
-        payload.lat = geo.latitude;
-        payload.lng = geo.longitude;
-      }
-    }
+    const { error, payload } = buildPlacePayload(enriched, false);
+    if (error || !payload) return { ok: false, error };
 
     try {
       const updated = await updatePlace(placeId, payload);

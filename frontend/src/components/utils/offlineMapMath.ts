@@ -481,8 +481,101 @@ function candidateMatchesPlaceTokens(
   return tokens.some((tok) => norm.includes(tok));
 }
 
-export async function geocodePlaceWithDetails(
+export interface GoogleGeocodeResponse {
+  found: boolean;
+  lat?: number;
+  lng?: number;
+  placeLabel?: string;
+}
+
+function buildLabelsFromGooglePlaceLabel(
+  rawLabel: string,
+  fallbackRev?: { shortLoc: string; fullLoc: string } | null
+): { shortLoc: string; fullLoc: string } {
+  const withoutPlus = rawLabel
+    .replace(/^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4}\s*/i, '')
+    .trim();
+  const parts = withoutPlus
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    const locTail = parts.slice(1).join(', ').replace(/\b\d{5}\b/g, '').trim();
+    if (locTail) {
+      const shortLoc = /celend[ií]n/i.test(locTail)
+        ? locTail
+        : `${locTail}, Celendín`;
+      return {
+        shortLoc,
+        fullLoc: `${shortLoc} · Cajamarca`,
+      };
+    }
+  }
+  return fallbackRev || { shortLoc: 'Celendín', fullLoc: 'Celendín, Cajamarca' };
+}
+
+async function fetchGoogleMapsEmbedDirect(
   query: string
+): Promise<GoogleGeocodeResponse | null> {
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    // En Web navegador, el CORS bloquea fetch directo a maps.google.com; se usa el backend
+    return null;
+  }
+  const searchQuery = /celend[ií]n|cajamarca|per[uú]/i.test(query)
+    ? query
+    : `${query}, Celendín, Cajamarca, Perú`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5500);
+  try {
+    const res = await fetch(
+      `https://maps.google.com/maps?q=${encodeURIComponent(
+        searchQuery
+      )}&hl=es&z=15&output=embed`,
+      {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0',
+          'Accept-Language': 'es-PE,es;q=0.9',
+        },
+      }
+    );
+    if (!res.ok) return null;
+    const html = await res.text();
+    const m = html.match(
+      /\[\[\[([0-9.]+),(-?\d+\.\d+),(-?\d+\.\d+)\],\[0,0,0\][^\]]*\],15,null,\[\["0x[0-9a-f]+:0x[0-9a-f]+","([^"]+)"/i
+    );
+    if (!m) return { found: false };
+    const scale = Number(m[1]);
+    const lng = Number(m[2]);
+    const lat = Number(m[3]);
+    const rawLabel = (m[4] || '').replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
+      String.fromCharCode(parseInt(h, 16))
+    );
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180 &&
+      scale < 30000
+    ) {
+      return {
+        found: true,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        placeLabel: rawLabel,
+      };
+    }
+    return { found: false };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function geocodePlaceWithDetails(
+  query: string,
+  googleLookupFn?: (q: string) => Promise<GoogleGeocodeResponse | null>
 ): Promise<GeocodedPlaceResult | null> {
   const q = query.trim();
   if (!q) return null;
@@ -500,6 +593,41 @@ export async function geocodePlaceWithDetails(
   }
 
   const coreTokens = extractCorePlaceTokens(q);
+
+  // 0) Buscar primero en Google Maps (encuentra sitios rurales y locales como Mamaberna, miradores, cataratas)
+  const tryGoogle = async (): Promise<GeocodedPlaceResult | null> => {
+    let gRes: GoogleGeocodeResponse | null = null;
+    if (googleLookupFn) {
+      gRes = await googleLookupFn(q).catch(() => null);
+    }
+    if (!gRes?.found) {
+      gRes = await fetchGoogleMapsEmbedDirect(q);
+    }
+    if (
+      gRes?.found &&
+      typeof gRes.lat === 'number' &&
+      typeof gRes.lng === 'number' &&
+      haversineDistanceKm(CELENDIN_CENTER, {
+        latitude: gRes.lat,
+        longitude: gRes.lng,
+      }) <= 75
+    ) {
+      const rev = await reverseGeocodeCoords(gRes.lat, gRes.lng);
+      const labels = gRes.placeLabel
+        ? buildLabelsFromGooglePlaceLabel(gRes.placeLabel, rev)
+        : rev || { shortLoc: 'Celendín', fullLoc: 'Celendín, Cajamarca' };
+      return {
+        latitude: Number(gRes.lat.toFixed(6)),
+        longitude: Number(gRes.lng.toFixed(6)),
+        ...labels,
+      };
+    }
+    return null;
+  };
+
+  const googleMatch = await tryGoogle();
+  if (googleMatch) return googleMatch;
+
   const nominatimHeaders = {
     'User-Agent': 'AppTurismoCelendin/1.0 (+https://celendin-explore.onrender.com)',
   };

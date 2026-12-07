@@ -19,6 +19,71 @@ import {
   validateAndSanitizePlaceCreate,
 } from '../validators/places.validator';
 
+export async function geocodePlaceInGoogleMaps(rawQuery: string): Promise<{
+  found: boolean;
+  lat?: number;
+  lng?: number;
+  placeLabel?: string;
+}> {
+  const q = String(rawQuery || '').trim();
+  if (!q) return { found: false };
+
+  const searchQuery = /celend[ií]n|cajamarca|per[uú]/i.test(q)
+    ? q
+    : `${q}, Celendín, Cajamarca, Perú`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const url = `https://maps.google.com/maps?q=${encodeURIComponent(
+      searchQuery
+    )}&hl=es&z=15&output=embed`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        'Accept-Language': 'es-PE,es;q=0.9',
+      },
+    });
+    if (!res.ok) return { found: false };
+    const html = await res.text();
+
+    // Google Maps embed incluye el bloque [[[scale,lng,lat],[0,0,0],...],15,null,[["0x...:0x...","Nombre / Plus Code"
+    const pinBlock = html.match(
+      /\[\[\[([0-9.]+),(-?\d+\.\d+),(-?\d+\.\d+)\],\[0,0,0\][^\]]*\],15,null,\[\["0x[0-9a-f]+:0x[0-9a-f]+","([^"]+)"/i
+    );
+    if (pinBlock) {
+      const scale = Number(pinBlock[1]);
+      const lng = Number(pinBlock[2]);
+      const lat = Number(pinBlock[3]);
+      const rawLabel = pinBlock[4] || '';
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lng) <= 180 &&
+        scale < 30000
+      ) {
+        const cleanLabel = rawLabel.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) =>
+          String.fromCharCode(parseInt(h, 16))
+        );
+        return {
+          found: true,
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+          placeLabel: cleanLabel,
+        };
+      }
+    }
+
+    return { found: false };
+  } catch {
+    return { found: false };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function resolveMapLink(rawUrl: string): Promise<{
   resolvedUrl: string;
   lat?: number;

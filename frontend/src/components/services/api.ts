@@ -151,6 +151,19 @@ export const getPlaces = (): Promise<PlaceDTO[]> => request<PlaceDTO[]>('/places
 export const getDirectory = (): Promise<DirectoryItemDTO[]> =>
   request<DirectoryItemDTO[]>('/directory');
 
+export const geocodePlaceInGoogle = (
+  query: string
+): Promise<{
+  found: boolean;
+  lat?: number;
+  lng?: number;
+  placeLabel?: string;
+}> =>
+  request('/places/geocode-google', {
+    method: 'POST',
+    body: JSON.stringify({ query }),
+  });
+
 export const resolvePlaceMapLink = (
   url: string
 ): Promise<{

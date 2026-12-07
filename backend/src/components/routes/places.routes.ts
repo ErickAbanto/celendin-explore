@@ -8,6 +8,11 @@ const router = Router();
 
 router.get('/', placesController.getPlaces);
 router.post(
+  '/geocode-google',
+  requireAdmin,
+  placesController.geocodeGooglePlace
+);
+router.post(
   '/resolve-map-link',
   requireAdmin,
   placesController.resolveMapLink
