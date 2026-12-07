@@ -5,6 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/CELENDI-EXPLORE.png",
+    "splash": {
+      "image": "./assets/images/CELENDI-EXPLORE.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0F5C41"
+    },
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
