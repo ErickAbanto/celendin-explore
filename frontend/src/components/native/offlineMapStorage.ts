@@ -19,11 +19,13 @@ import type {
   OfflineMapMetadata,
   OfflineMapProgress,
   OfflineMapRadiusKm,
+  OfflineStreetWay,
   PlaceDTO,
 } from '../types/models';
 
 const OFFLINE_MAP_META_KEY = '@celendin_explore_offline_map_meta_v1';
 const OFFLINE_ROUTES_KEY = '@celendin_explore_offline_routes_v1';
+const OFFLINE_STREETS_KEY = '@celendin_explore_offline_streets_v1';
 const WEB_TILE_CACHE_NAME = 'celendin-offline-map-tiles-v1';
 const MAP_DIR_NAME = 'celendin-offline-map';
 const TILES_DIR_NAME = 'tiles';
@@ -92,6 +94,114 @@ export async function loadCachedRoadRoutes(): Promise<
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
+  }
+}
+
+export async function loadCachedCelendinStreets(): Promise<OfflineStreetWay[]> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_STREETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as OfflineStreetWay[] | null;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+interface OverpassElement {
+  type?: 'node' | 'way';
+  id?: number;
+  lat?: number;
+  lon?: number;
+  nodes?: number[];
+  tags?: Record<string, string>;
+}
+
+export async function fetchAndCacheCelendinStreets(): Promise<
+  OfflineStreetWay[]
+> {
+  // Consulta la red vial urbana de Celendín (sentidos únicos y vías transitables) en OpenStreetMap Overpass
+  const query =
+    '[out:json][timeout:14];' +
+    'way["highway"~"primary|secondary|tertiary|residential|unclassified|living_street|track"]' +
+    '(-6.888,-78.172,-6.842,-78.120);' +
+    'out body;>;out skel qt;';
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': 'AppTurismoCelendin/1.0',
+      },
+      body: `data=${encodeURIComponent(query)}`,
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return loadCachedCelendinStreets();
+
+    const data = (await res.json()) as { elements?: OverpassElement[] };
+    const elements = Array.isArray(data?.elements) ? data.elements : [];
+    const nodeMap = new Map<number, [number, number]>();
+
+    for (const el of elements) {
+      if (
+        el.type === 'node' &&
+        typeof el.id === 'number' &&
+        typeof el.lat === 'number' &&
+        typeof el.lon === 'number'
+      ) {
+        nodeMap.set(el.id, [el.lat, el.lon]);
+      }
+    }
+
+    const streets: OfflineStreetWay[] = [];
+    for (const el of elements) {
+      if (el.type !== 'way' || typeof el.id !== 'number' || !el.nodes?.length) {
+        continue;
+      }
+      const pts: [number, number][] = [];
+      for (const nid of el.nodes) {
+        const pt = nodeMap.get(nid);
+        if (pt) pts.push(pt);
+      }
+      if (pts.length < 2) continue;
+
+      const tags = el.tags || {};
+      const hw = tags.highway || '';
+      const rawOneway = (tags.oneway || '').toLowerCase();
+      const oneway: OfflineStreetWay['oneway'] =
+        rawOneway === '-1' || rawOneway === 'reverse'
+          ? 'reverse'
+          : rawOneway === 'yes' || rawOneway === '1' || rawOneway === 'true'
+          ? 'yes'
+          : 'no';
+
+      const roadClass: OfflineStreetWay['roadClass'] =
+        hw === 'primary' || hw === 'secondary' || hw === 'tertiary'
+          ? 'main'
+          : hw === 'track'
+          ? 'track'
+          : 'street';
+
+      streets.push({
+        id: el.id,
+        name: tags.name || '',
+        oneway,
+        roadClass,
+        points: pts,
+      });
+    }
+
+    if (streets.length > 0) {
+      await AsyncStorage.setItem(OFFLINE_STREETS_KEY, JSON.stringify(streets));
+      return streets;
+    }
+    return loadCachedCelendinStreets();
+  } catch {
+    return loadCachedCelendinStreets();
   }
 }
 
@@ -208,7 +318,11 @@ export async function fetchAndCacheAllPlaceRoutes(
 
 export async function clearOfflineMapStorage(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([OFFLINE_MAP_META_KEY, OFFLINE_ROUTES_KEY]);
+    await AsyncStorage.multiRemove([
+      OFFLINE_MAP_META_KEY,
+      OFFLINE_ROUTES_KEY,
+      OFFLINE_STREETS_KEY,
+    ]);
   } catch {
     // Ignore storage removal errors
   }
@@ -361,9 +475,12 @@ export async function downloadOfflineProvinceMap(options: {
     };
   }
 
-  // Descargar y guardar rutas reales por carretera de OpenStreetMap (OSRM) en almacenamiento local
+  // Descargar y guardar rutas reales por carretera de OpenStreetMap (OSRM) y sentidos de calles
   if (!options.shouldCancel?.()) {
-    await fetchAndCacheAllPlaceRoutes(options.places, CELENDIN_CENTER);
+    await Promise.all([
+      fetchAndCacheAllPlaceRoutes(options.places, CELENDIN_CENTER),
+      fetchAndCacheCelendinStreets(),
+    ]);
   }
 
   const metadata: OfflineMapMetadata = {
@@ -414,6 +531,8 @@ export function buildOfflineMapViewerHtml(params: {
   snappedRoutePoint?: GeoPoint | null;
   snappedSegmentIndex?: number;
   nextTurnPoint?: GeoPoint | null;
+  streets?: OfflineStreetWay[];
+  showTrafficDirections?: boolean;
   navActive?: boolean;
   darkMode: boolean;
   isEn: boolean;
@@ -430,6 +549,8 @@ export function buildOfflineMapViewerHtml(params: {
     snappedRoutePoint: params.snappedRoutePoint ?? null,
     snappedSegmentIndex: params.snappedSegmentIndex ?? 0,
     nextTurnPoint: params.nextTurnPoint ?? null,
+    streets: params.streets ?? [],
+    showTrafficDirections: params.showTrafficDirections !== false,
     navActive: Boolean(params.navActive),
     center: zoneViewport.center,
     darkMode: params.darkMode,
@@ -598,6 +719,8 @@ export function buildOfflineMapViewerHtml(params: {
         if (next.snappedRoutePoint !== undefined) CFG.snappedRoutePoint = next.snappedRoutePoint;
         if (next.snappedSegmentIndex !== undefined) CFG.snappedSegmentIndex = next.snappedSegmentIndex;
         if (next.nextTurnPoint !== undefined) CFG.nextTurnPoint = next.nextTurnPoint;
+        if (Array.isArray(next.streets)) CFG.streets = next.streets;
+        if (next.showTrafficDirections !== undefined) CFG.showTrafficDirections = Boolean(next.showTrafficDirections);
         if (next.navActive !== undefined) {
           var wasActive = CFG.navActive;
           CFG.navActive = Boolean(next.navActive);
@@ -684,6 +807,69 @@ export function buildOfflineMapViewerHtml(params: {
             x: halfW + (p.x - centerPx.x) * scale,
             y: halfH + (p.y - centerPx.y) * scale
           };
+        }
+
+        // Draw drivable street references & one-way arrows (when zoomed in >= 12.5)
+        if (CFG.showTrafficDirections && Array.isArray(CFG.streets) && CFG.streets.length > 0 && zoom >= 12.2) {
+          for (var sIdx = 0; sIdx < CFG.streets.length; sIdx++) {
+            var st = CFG.streets[sIdx];
+            if (!st.points || st.points.length < 2) continue;
+
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            var screenPts = [];
+            for (var pIdx = 0; pIdx < st.points.length; pIdx++) {
+              var sp = toScreen(st.points[pIdx][0], st.points[pIdx][1]);
+              screenPts.push(sp);
+              if (pIdx === 0) ctx.moveTo(sp.x, sp.y);
+              else ctx.lineTo(sp.x, sp.y);
+            }
+
+            if (st.oneway !== 'no') {
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+              ctx.stroke();
+
+              // Flechas direccionales indicando el sentido legal de circulación
+              var isRev = st.oneway === 'reverse';
+              for (var k = 0; k < screenPts.length - 1; k++) {
+                var a = isRev ? screenPts[k + 1] : screenPts[k];
+                var b = isRev ? screenPts[k] : screenPts[k + 1];
+                var segDx = b.x - a.x;
+                var segDy = b.y - a.y;
+                var segLen = Math.hypot(segDx, segDy);
+                if (segLen < 22) continue;
+                var mx = (a.x + b.x) / 2;
+                var my = (a.y + b.y) / 2;
+                if (mx < -20 || mx > w + 20 || my < -20 || my > h + 20) continue;
+                var ang = Math.atan2(segDy, segDx);
+                ctx.save();
+                ctx.translate(mx, my);
+                ctx.rotate(ang);
+                ctx.beginPath();
+                ctx.moveTo(5, 0);
+                ctx.lineTo(-4, -3.5);
+                ctx.lineTo(-2, 0);
+                ctx.lineTo(-4, 3.5);
+                ctx.closePath();
+                ctx.fillStyle = '#0284C7';
+                ctx.fill();
+                ctx.restore();
+              }
+            } else if (st.roadClass === 'track') {
+              ctx.setLineDash([5, 5]);
+              ctx.lineWidth = 2.5;
+              ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+              ctx.stroke();
+            } else if (st.roadClass === 'main') {
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
         }
 
         // Draw cached road polyline (split into traveled vs remaining) or direct GPS guide line
@@ -991,6 +1177,8 @@ export async function prepareNativeOfflineMapFile(params: {
   snappedRoutePoint?: GeoPoint | null;
   snappedSegmentIndex?: number;
   nextTurnPoint?: GeoPoint | null;
+  streets?: OfflineStreetWay[];
+  showTrafficDirections?: boolean;
   navActive?: boolean;
   darkMode: boolean;
   isEn: boolean;

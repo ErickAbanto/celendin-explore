@@ -278,3 +278,11 @@ export interface CachedRoadRoute {
   steps: CachedRoadStep[];
   updatedAt: string;
 }
+
+export interface OfflineStreetWay {
+  id: number;
+  name: string;
+  oneway: 'yes' | 'reverse' | 'no';
+  roadClass: 'main' | 'street' | 'track';
+  points: [number, number][];
+}

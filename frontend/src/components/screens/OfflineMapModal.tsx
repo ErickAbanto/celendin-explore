@@ -42,8 +42,10 @@ import {
 } from '../native/platformPermissions';
 import {
   buildOfflinePlacePins,
+  fetchAndCacheCelendinStreets,
   fetchSingleRoadRoute,
   getNativeMapDirectoryUri,
+  loadCachedCelendinStreets,
   loadCachedRoadRoutes,
   prepareNativeOfflineMapFile,
   saveCachedRoadRoute,
@@ -75,7 +77,11 @@ import {
   stopVoiceGuidance,
 } from '../native/voiceGuidance';
 import SettingsBottomSheet from './settings/SettingsBottomSheet';
-import type { CachedRoadRoute, OfflineMapRadiusKm } from '../types/models';
+import type {
+  CachedRoadRoute,
+  OfflineMapRadiusKm,
+  OfflineStreetWay,
+} from '../types/models';
 
 const ARRIVAL_THRESHOLD_KM = 0.08; // 80 metros
 const OFFLINE_MAP_PLACES_CACHE_KEY = '@celendin_explore_offline_map_places_v1';
@@ -253,6 +259,8 @@ function OfflineMapContent() {
   const [cachedRoutes, setCachedRoutes] = useState<
     Record<string, CachedRoadRoute>
   >({});
+  const [streetWays, setStreetWays] = useState<OfflineStreetWay[]>([]);
+  const [showTrafficDirections, setShowTrafficDirections] = useState(true);
   const [navActive, setNavActive] = useState(false);
   const [arrived, setArrived] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
@@ -273,6 +281,10 @@ function OfflineMapContent() {
 
   useEffect(() => {
     void loadCachedRoadRoutes().then(setCachedRoutes);
+    void loadCachedCelendinStreets().then((cached) => {
+      if (cached.length > 0) setStreetWays(cached);
+      else void fetchAndCacheCelendinStreets().then(setStreetWays);
+    });
   }, [offlineMapMeta?.downloadedAt]);
 
   const stopGpsWatch = useCallback(() => {
@@ -492,6 +504,8 @@ function OfflineMapContent() {
         snappedRoutePoint: routeMetrics?.snappedRoutePoint ?? null,
         snappedSegmentIndex: routeMetrics?.snappedSegmentIndex ?? 0,
         nextTurnPoint: routeMetrics?.nextTurnPoint ?? null,
+        streets: streetWays,
+        showTrafficDirections,
         navActive,
         darkMode,
         isEn,
@@ -517,6 +531,8 @@ function OfflineMapContent() {
         snappedRoutePoint: routeMetrics?.snappedRoutePoint ?? null,
         snappedSegmentIndex: routeMetrics?.snappedSegmentIndex ?? 0,
         nextTurnPoint: routeMetrics?.nextTurnPoint ?? null,
+        streets: streetWays,
+        showTrafficDirections,
         navActive,
         ...extra,
       };
@@ -542,6 +558,8 @@ function OfflineMapContent() {
       routeMetrics?.snappedRoutePoint,
       routeMetrics?.snappedSegmentIndex,
       routeMetrics?.nextTurnPoint,
+      streetWays,
+      showTrafficDirections,
       navActive,
     ]
   );
@@ -1193,6 +1211,74 @@ function OfflineMapContent() {
             <ActivityIndicator size="small" color={C.primaryLight} />
           </View>
         )}
+
+        {/* Control compacto de sentidos viales y leyenda */}
+        <View style={styles.trafficOverlayWrap} pointerEvents="box-none">
+          <Pressable
+            onPress={() => setShowTrafficDirections((v) => !v)}
+            style={({ pressed }) => [
+              styles.trafficToggleBtn,
+              {
+                backgroundColor: showTrafficDirections
+                  ? 'rgba(14, 75, 55, 0.92)'
+                  : darkMode
+                  ? 'rgba(15, 24, 21, 0.9)'
+                  : 'rgba(255, 255, 255, 0.92)',
+                borderColor: showTrafficDirections
+                  ? 'rgba(52, 211, 153, 0.45)'
+                  : C.border,
+              },
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Feather
+              name="git-branch"
+              size={13}
+              color={showTrafficDirections ? '#34D399' : C.textSecondary}
+            />
+            <Text
+              style={[
+                styles.trafficToggleText,
+                { color: showTrafficDirections ? '#FFFFFF' : C.text },
+              ]}
+            >
+              {isEn ? 'Streets' : 'Sentidos'}
+            </Text>
+          </Pressable>
+
+          {showTrafficDirections && (
+            <View
+              style={[
+                styles.trafficLegend,
+                {
+                  backgroundColor: darkMode
+                    ? 'rgba(10, 20, 16, 0.88)'
+                    : 'rgba(255, 255, 255, 0.92)',
+                  borderColor: C.border,
+                },
+              ]}
+            >
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#0284C7' }]} />
+                <Text style={[styles.legendText, { color: C.textSecondary }]}>
+                  {isEn ? '1-way ▶' : '1 sentido ▶'}
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
+                <Text style={[styles.legendText, { color: C.textSecondary }]}>
+                  {isEn ? '2-way' : 'Transitable'}
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#D97706' }]} />
+                <Text style={[styles.legendText, { color: C.textSecondary }]}>
+                  {isEn ? 'Dirt' : 'Trocha'}
+                </Text>
+              </View>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Barra Inferior: Selección de destino o HUD de Tiempo Real en Vehículo */}
@@ -1613,9 +1699,50 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '800',
   },
-  mapArea: { flex: 1 },
+  mapArea: { flex: 1, position: 'relative' },
   webView: { flex: 1 },
   loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  trafficOverlayWrap: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    gap: 6,
+    alignItems: 'flex-start',
+  },
+  trafficToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  trafficToggleText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  trafficLegend: {
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    gap: 4,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  legendText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
   bottomSheet: {
     borderTopWidth: 1,
     paddingTop: 10,
