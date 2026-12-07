@@ -476,29 +476,36 @@ export function estimateRemainingMinutes(
   remainingKm: number,
   currentSpeedMps?: number | null,
   baseDurationSec?: number,
-  baseDistanceMeters?: number
+  baseDistanceMeters?: number,
+  isRoadDistance = false
 ): number {
   if (!Number.isFinite(remainingKm) || remainingKm <= 0.05) return 0;
 
-  // Velocidad base de la vía (si viene de OSRM) o 32 km/h promedio en sierra
-  let avgKmh = 32;
+  // Velocidad base realista en carro por sierra/trocha de Celendín:
+  // - Con OSRM: duración * 1.25
+  // - Sin OSRM (offline Haversine): distancia * 1.45 a 30 km/h promedio
+  let avgKmh = 30;
+  let effectiveDistKm = isRoadDistance ? remainingKm : remainingKm * 1.45;
+
   if (
     baseDurationSec &&
     baseDistanceMeters &&
     baseDurationSec > 0 &&
     baseDistanceMeters > 200
   ) {
-    avgKmh = Math.min(65, Math.max(18, (baseDistanceMeters / baseDurationSec) * 3.6));
+    const adjustedDurationSec = baseDurationSec * 1.25;
+    avgKmh = Math.min(55, Math.max(15, (baseDistanceMeters / adjustedDurationSec) * 3.6));
+    effectiveDistKm = remainingKm;
   }
 
   // Si el vehículo está en movimiento real (> 8 km/h), ponderar velocidad actual
   const speedKmh =
     currentSpeedMps != null && Number.isFinite(currentSpeedMps) && currentSpeedMps > 2.2
-      ? Math.min(85, currentSpeedMps * 3.6)
+      ? Math.min(75, currentSpeedMps * 3.6)
       : null;
 
-  const effectiveKmh = speedKmh ? speedKmh * 0.65 + avgKmh * 0.35 : avgKmh;
-  return Math.max(1, Math.round((remainingKm / effectiveKmh) * 60));
+  const effectiveKmh = speedKmh ? speedKmh * 0.55 + avgKmh * 0.45 : avgKmh;
+  return Math.max(1, Math.round((effectiveDistKm / effectiveKmh) * 60));
 }
 
 export function formatDurationCompact(minutes: number, isEn: boolean): string {
@@ -507,6 +514,53 @@ export function formatDurationCompact(minutes: number, isEn: boolean): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m > 0 ? `${h} h ${m} min` : `${h} h`;
+}
+
+export function formatDurationLong(minutes: number, isEn: boolean): string {
+  if (minutes <= 0) return isEn ? 'less than 1 minute' : 'menos de 1 minuto';
+  if (minutes < 60) {
+    if (minutes === 1) return isEn ? '1 minute' : '1 minuto';
+    return isEn ? `${minutes} minutes` : `${minutes} minutos`;
+  }
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const hWord =
+    h === 1 ? (isEn ? '1 hour' : '1 hora') : isEn ? `${h} hours` : `${h} horas`;
+  if (m === 0) return hWord;
+  const mWord =
+    m === 1 ? (isEn ? '1 minute' : '1 minuto') : isEn ? `${m} minutes` : `${m} minutos`;
+  return isEn ? `${hWord} and ${mWord}` : `${hWord} y ${mWord}`;
+}
+
+export async function fetchOsrmCarRouteSummary(
+  origin: GeoPoint,
+  destination: GeoPoint
+): Promise<{ distanceKm: number; durationMinutes: number } | null> {
+  const url =
+    `https://router.project-osrm.org/route/v1/driving/` +
+    `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
+    `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}?overview=false`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      routes?: Array<{ distance?: number; duration?: number }>;
+    };
+    const r = data?.routes?.[0];
+    if (!r || typeof r.distance !== 'number' || typeof r.duration !== 'number') {
+      return null;
+    }
+    return {
+      distanceKm: r.distance / 1000,
+      durationMinutes: Math.max(1, Math.round((r.duration * 1.25) / 60)),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function formatArrivalClock(minutes: number): string {
@@ -617,24 +671,17 @@ export function buildSpokenStartAnnouncement(params: {
   isEn: boolean;
 }): string {
   const distWord = formatSpokenDistance(params.distKm, params.isEn);
-  const etaWord =
-    params.etaMins <= 1
-      ? params.isEn
-        ? '1 minute'
-        : '1 minuto'
-      : params.isEn
-      ? `${params.etaMins} minutes`
-      : `${params.etaMins} minutos`;
+  const etaWord = formatDurationLong(params.etaMins, params.isEn);
 
   if (params.isEn) {
-    const lead = `Starting route to ${params.destinationName}. Distance ${distWord}, about ${etaWord}.`;
+    const lead = `Starting car route to ${params.destinationName}. Distance ${distWord}, estimated driving time ${etaWord} based on the real road.`;
     if (params.hasRoadRoute && params.firstInstruction) {
       return `${lead} ${params.firstInstruction}.`;
     }
     return `${lead} Head ${cardinalToSpokenWord(params.cardinal, true)}.`;
   }
 
-  const lead = `Iniciando ruta hacia ${params.destinationName}. Distancia ${distWord}, aproximadamente ${etaWord}.`;
+  const lead = `Iniciando ruta en carro hacia ${params.destinationName}. Distancia ${distWord}, tiempo estimado en carro ${etaWord} según la ruta real.`;
   if (params.hasRoadRoute && params.firstInstruction) {
     return `${lead} ${params.firstInstruction}.`;
   }

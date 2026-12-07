@@ -487,6 +487,26 @@ export default function AdminPanelModal() {
       return;
     }
 
+    if (activeTab === 'places') {
+      const hasAnyCoord =
+        placeForm.lat.trim() !== '' || placeForm.lng.trim() !== '';
+      if (hasAnyCoord) {
+        const parsedLat = parseFloat(placeForm.lat);
+        const parsedLng = parseFloat(placeForm.lng);
+        if (
+          Number.isNaN(parsedLat) ||
+          Number.isNaN(parsedLng) ||
+          Math.abs(parsedLat) > 90 ||
+          Math.abs(parsedLng) > 180
+        ) {
+          setFormError(
+            'Latitud y longitud deben ser números válidos (ej. -6.8659, -78.1449).'
+          );
+          return;
+        }
+      }
+    }
+
     setSaving(true);
     let res: ActionResult<unknown> = { ok: true };
     try {

@@ -590,6 +590,7 @@ export function buildOfflineMapViewerHtml(params: {
 
       window.__updateLiveNavState = function(next) {
         if (!next) return;
+        if (Array.isArray(next.pins)) CFG.pins = next.pins;
         if (next.selectedPlaceId !== undefined) CFG.selectedPlaceId = next.selectedPlaceId;
         if (next.userLocation !== undefined) CFG.userLocation = next.userLocation;
         if (next.userHeading !== undefined) CFG.userHeading = next.userHeading;

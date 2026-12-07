@@ -23,11 +23,15 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
+import { useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView } from 'react-native-webview';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace } from '../constants/i18n';
+import { getPlaces } from '../services/api';
+import { loadOfflineCache } from '../native/offlineCache';
 import {
   openGoogleMapsArea,
   openGoogleMapsRoute,
@@ -54,9 +58,11 @@ import {
   computeRemainingRouteDistanceKm,
   computeTouristZoneViewport,
   estimateRemainingMinutes,
+  fetchOsrmCarRouteSummary,
   formatArrivalClock,
   formatDistanceLabel,
   formatDurationCompact,
+  formatDurationLong,
   formatManeuverInstruction,
   formatSpokenDistance,
   haversineDistanceKm,
@@ -71,6 +77,7 @@ import SettingsBottomSheet from './settings/SettingsBottomSheet';
 import type { CachedRoadRoute, OfflineMapRadiusKm } from '../types/models';
 
 const ARRIVAL_THRESHOLD_KM = 0.08; // 80 metros
+const OFFLINE_MAP_PLACES_CACHE_KEY = '@celendin_explore_offline_map_places_v1';
 
 function OfflineMapContent() {
   const insets = useSafeAreaInsets();
@@ -82,8 +89,10 @@ function OfflineMapContent() {
     offlineMapDownloading,
     offlineMapProgress,
     offlineMapError,
+    offlineMapVisible,
     offlineMapTargetPlaceId,
     closeOfflineMap,
+    syncPlaces,
     startOfflineMapDownload,
     cancelOfflineMapDownload,
     removeOfflineMap,
@@ -92,27 +101,92 @@ function OfflineMapContent() {
 
   const C = getColors(darkMode);
   const isEn = language === 'en';
-  const localizedPlaces = useMemo(
-    () => places.map((p) => localizePlace(p, language)),
-    [places, language]
+  const [syncedPlaces, setSyncedPlaces] = useState(places);
+
+  useEffect(() => {
+    if (places.length > 0) {
+      setSyncedPlaces(places);
+    }
+  }, [places]);
+
+  // Estrategia Cache-First con AsyncStorage + API al abrir el Mapa Offline o enfocar pantalla
+  const syncOfflinePlacesCacheFirst = useCallback(async () => {
+    // 1. Lectura inmediata desde AsyncStorage para garantizar funcionamiento offline
+    try {
+      const rawLocal = await AsyncStorage.getItem(OFFLINE_MAP_PLACES_CACHE_KEY);
+      if (rawLocal) {
+        const parsed = JSON.parse(rawLocal);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSyncedPlaces(parsed);
+        }
+      } else {
+        const cachedCatalog = await loadOfflineCache();
+        if (cachedCatalog?.places?.length) {
+          setSyncedPlaces(cachedCatalog.places);
+        }
+      }
+    } catch {
+      // Ignora error de caché local
+    }
+
+    // 2. Si hay conexión, consulta la API y guarda la lista actualizada en AsyncStorage
+    try {
+      const remote = await getPlaces();
+      if (Array.isArray(remote) && remote.length > 0) {
+        setSyncedPlaces(remote);
+        await AsyncStorage.setItem(
+          OFFLINE_MAP_PLACES_CACHE_KEY,
+          JSON.stringify(remote)
+        );
+      }
+      void syncPlaces(true);
+    } catch {
+      // Sin internet: conserva la lista leída de AsyncStorage
+    }
+  }, [syncPlaces]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void syncOfflinePlacesCacheFirst();
+    }, [syncOfflinePlacesCacheFirst])
   );
 
-  const pins = useMemo(
-    () => buildOfflinePlacePins(localizedPlaces),
-    [localizedPlaces]
+  useEffect(() => {
+    if (offlineMapVisible) {
+      void syncOfflinePlacesCacheFirst();
+    }
+  }, [offlineMapVisible, syncOfflinePlacesCacheFirst]);
+
+  const localizedPlaces = useMemo(
+    () => syncedPlaces.map((p) => localizePlace(p, language)),
+    [syncedPlaces, language]
   );
+
+  const [selectedRadius, setSelectedRadius] = useState<OfflineMapRadiusKm>(
+    offlineMapMeta?.radiusKm || 25
+  );
+
+  // Mismo arreglo filtrado por radio (15 km, 25 km, 35 km) para marcadores y tarjetitas inferiores
+  const pins = useMemo(() => {
+    const allPins = buildOfflinePlacePins(localizedPlaces);
+    return allPins.filter(
+      (pin) => haversineDistanceKm(CELENDIN_CENTER, pin) <= selectedRadius
+    );
+  }, [localizedPlaces, selectedRadius]);
 
   const zoneViewport = useMemo(
     () => computeTouristZoneViewport(pins),
     [pins]
   );
 
-  const [selectedRadius, setSelectedRadius] = useState<OfflineMapRadiusKm>(
-    offlineMapMeta?.radiusKm || 25
-  );
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(
     offlineMapTargetPlaceId || null
   );
+  const [osrmSummary, setOsrmSummary] = useState<{
+    placeId: string;
+    distanceKm: number;
+    durationMinutes: number;
+  } | null>(null);
   const [userCoords, setUserCoords] = useState<GeoPoint | null>(null);
   const [userHeading, setUserHeading] = useState<number | null>(null);
   const [userSpeedMps, setUserSpeedMps] = useState<number | null>(null);
@@ -217,6 +291,28 @@ function OfflineMapContent() {
 
   const activeRoadRoute = selectedPin ? cachedRoutes[selectedPin.id] : undefined;
 
+  // Consulta OSRM (overview=false) cuando hay internet para mostrar el tiempo real en carro * 1.25
+  useEffect(() => {
+    if (!selectedPin) {
+      setOsrmSummary(null);
+      return;
+    }
+    let active = true;
+    const origin = userCoords || CELENDIN_CENTER;
+    void fetchOsrmCarRouteSummary(origin, selectedPin).then((res) => {
+      if (active && res) {
+        setOsrmSummary({
+          placeId: selectedPin.id,
+          distanceKm: res.distanceKm,
+          durationMinutes: res.durationMinutes,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedPin?.id, userCoords?.latitude, userCoords?.longitude]);
+
   const routeMetrics = useMemo(() => {
     if (!selectedPin) return null;
     const origin = userCoords || CELENDIN_CENTER;
@@ -225,15 +321,29 @@ function OfflineMapContent() {
       activeRoadRoute?.coordinates,
       selectedPin
     );
-    const distKm = projection.remainingKm;
+    const hasRoadPolyline = Boolean(activeRoadRoute?.coordinates?.length);
+    const matchingOsrm =
+      osrmSummary && osrmSummary.placeId === selectedPin.id ? osrmSummary : null;
+
+    const distKm = hasRoadPolyline
+      ? projection.remainingKm
+      : matchingOsrm
+      ? matchingOsrm.distanceKm
+      : projection.remainingKm * 1.45;
+
     const bearing = computeBearingDegrees(origin, selectedPin);
     const cardinal = bearingToCardinal(bearing, isEn);
-    const etaMins = estimateRemainingMinutes(
-      distKm,
-      userSpeedMps,
-      activeRoadRoute?.durationSeconds,
-      activeRoadRoute?.distanceMeters
-    );
+
+    const etaMins =
+      !navActive && matchingOsrm
+        ? matchingOsrm.durationMinutes
+        : estimateRemainingMinutes(
+            projection.remainingKm,
+            userSpeedMps,
+            activeRoadRoute?.durationSeconds,
+            activeRoadRoute?.distanceMeters,
+            hasRoadPolyline
+          );
     const speedKmh =
       userSpeedMps != null &&
       Number.isFinite(userSpeedMps) &&
@@ -288,11 +398,12 @@ function OfflineMapContent() {
       distLabel: formatDistanceLabel(distKm),
       etaMins,
       etaLabel: formatDurationCompact(etaMins, isEn),
+      etaLongLabel: formatDurationLong(etaMins, isEn),
       arrivalClock: formatArrivalClock(etaMins),
       speedKmh,
       cardinal,
       bearing: Math.round(bearing),
-      hasRoadRoute: Boolean(activeRoadRoute?.coordinates?.length),
+      hasRoadRoute: hasRoadPolyline,
       instructionText,
       stepDistKm,
       stepDistLabel,
@@ -302,7 +413,15 @@ function OfflineMapContent() {
       progressRatio: projection.progressRatio,
       nextTurnPoint,
     };
-  }, [selectedPin, userCoords, activeRoadRoute, userSpeedMps, isEn]);
+  }, [
+    selectedPin,
+    userCoords,
+    activeRoadRoute,
+    osrmSummary,
+    navActive,
+    userSpeedMps,
+    isEn,
+  ]);
 
   // Inicializa el mapa HTML una sola vez por tema / descarga (sin recargar en cada tick GPS)
   useEffect(() => {
@@ -334,6 +453,7 @@ function OfflineMapContent() {
   const pushLiveStateToMap = useCallback(
     (extra?: { centerOnUser?: boolean; centerOnPlaceId?: string }) => {
       const payload = {
+        pins,
         selectedPlaceId,
         userLocation: userCoords,
         userHeading,
@@ -358,6 +478,7 @@ function OfflineMapContent() {
       }
     },
     [
+      pins,
       selectedPlaceId,
       userCoords,
       userHeading,
@@ -505,16 +626,21 @@ function OfflineMapContent() {
       }
     }
 
-    const startDistKm = computeRemainingRouteDistanceKm(
+    const startProjection = projectPointOntoRoute(
       currentPt,
       routeForSpeech?.coordinates,
       selectedPin
     );
+    const hasRoadPoly = Boolean(routeForSpeech?.coordinates?.length);
+    const startDistKm = hasRoadPoly
+      ? startProjection.remainingKm
+      : startProjection.remainingKm * 1.45;
     const startEtaMins = estimateRemainingMinutes(
-      startDistKm,
+      startProjection.remainingKm,
       userSpeedMps,
       routeForSpeech?.durationSeconds,
-      routeForSpeech?.distanceMeters
+      routeForSpeech?.distanceMeters,
+      hasRoadPoly
     );
     const startBearing = computeBearingDegrees(currentPt, selectedPin);
     const startCardinal = bearingToCardinal(startBearing, isEn);
@@ -1139,7 +1265,8 @@ function OfflineMapContent() {
                     {selectedPin.nombre}
                   </Text>
                   <Text style={[styles.destMeta, { color: C.primaryLight }]}>
-                    {routeMetrics.distLabel} · ~{routeMetrics.etaLabel}
+                    {routeMetrics.distLabel} · ~{routeMetrics.etaLongLabel}{' '}
+                    {isEn ? 'by car' : 'en carro'}
                   </Text>
                 </View>
 

@@ -1,5 +1,7 @@
 import React, {
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -43,6 +45,71 @@ export default function PlaceForm({
 }: PlaceFormProps) {
   const [locating, setLocating] = useState(false);
   const [coordHint, setCoordHint] = useState<string | null>(null);
+  const initialNombreRef = useRef(form.nombre);
+  const manualCoordsRef = useRef(false);
+
+  // Autocompletado automático con debounce de 800 ms al escribir el nombre del lugar
+  useEffect(() => {
+    const trimmed = form.nombre.trim();
+    if (trimmed.length < 3 || trimmed === initialNombreRef.current.trim()) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        setLocating(true);
+        setCoordHint('Buscando coordenadas...');
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+            `${trimmed}, Celendín, Cajamarca, Perú`
+          )}&limit=1`;
+          const res = await fetch(url, {
+            headers: {
+              'User-Agent': 'AppTurismoCelendin/1.0',
+            },
+          });
+          if (!res.ok || cancelled) return;
+          const rows = (await res.json()) as Array<{
+            lat?: string;
+            lon?: string;
+          }>;
+          const first = rows?.[0];
+          if (!cancelled && first && !manualCoordsRef.current) {
+            const latNum = parseFloat(String(first.lat || ''));
+            const lonNum = parseFloat(String(first.lon || ''));
+            if (!Number.isNaN(latNum) && !Number.isNaN(lonNum)) {
+              setForm((p) => ({
+                ...p,
+                lat: String(Number(latNum.toFixed(6))),
+                lng: String(Number(lonNum.toFixed(6))),
+              }));
+              setCoordHint(
+                `Coordenadas encontradas: ${latNum.toFixed(5)}, ${lonNum.toFixed(5)}`
+              );
+              return;
+            }
+          }
+          if (!cancelled) {
+            setCoordHint(
+              'Sin coincidencia exacta en mapa; puedes ingresar o ajustar Lat/Lng manualmente.'
+            );
+          }
+        } catch {
+          if (!cancelled) {
+            setCoordHint(null);
+          }
+        } finally {
+          if (!cancelled) setLocating(false);
+        }
+      })();
+    }, 800);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [form.nombre, setForm]);
 
   const parsedLat = Number(form.lat);
   const parsedLng = Number(form.lng);
@@ -488,24 +555,30 @@ export default function PlaceForm({
       </Text>
       <View style={styles.threeCols}>
         <View style={styles.col}>
-          <TextInput
-            style={inputStyle}
-            placeholder="Lat (ej. -6.8659)"
-            placeholderTextColor={colors.textMuted}
-            value={form.lat}
-            onChangeText={(t) => setForm((p) => ({ ...p, lat: t }))}
-            keyboardType="numbers-and-punctuation"
-          />
-        </View>
-        <View style={styles.col}>
-          <TextInput
-            style={inputStyle}
-            placeholder="Lng (ej. -78.1449)"
-            placeholderTextColor={colors.textMuted}
-            value={form.lng}
-            onChangeText={(t) => setForm((p) => ({ ...p, lng: t }))}
-            keyboardType="numbers-and-punctuation"
-          />
+        <TextInput
+          style={inputStyle}
+          placeholder="Lat (ej. -6.8659)"
+          placeholderTextColor={colors.textMuted}
+          value={form.lat}
+          onChangeText={(t) => {
+            manualCoordsRef.current = true;
+            setForm((p) => ({ ...p, lat: t }));
+          }}
+          keyboardType="numbers-and-punctuation"
+        />
+      </View>
+      <View style={styles.col}>
+        <TextInput
+          style={inputStyle}
+          placeholder="Lng (ej. -78.1449)"
+          placeholderTextColor={colors.textMuted}
+          value={form.lng}
+          onChangeText={(t) => {
+            manualCoordsRef.current = true;
+            setForm((p) => ({ ...p, lng: t }));
+          }}
+          keyboardType="numbers-and-punctuation"
+        />
         </View>
       </View>
 
@@ -551,13 +624,21 @@ export default function PlaceForm({
         </Pressable>
       </View>
 
-      {hasValidCoords && (
+      {locating && (
+        <View style={styles.locatingRow}>
+          <ActivityIndicator size="small" color={colors.primaryLight} />
+          <Text style={[styles.inputHint, { color: colors.primaryLight, marginTop: 0 }]}>
+            Buscando coordenadas...
+          </Text>
+        </View>
+      )}
+      {hasValidCoords && !locating && (
         <Text style={[styles.coordOkText, { color: colors.primaryLight }]}>
           ✓ Aparecerá en el Mapa Offline en ({parsedLat.toFixed(5)},{' '}
           {parsedLng.toFixed(5)})
         </Text>
       )}
-      {!!coordHint && !hasValidCoords && (
+      {!!coordHint && !hasValidCoords && !locating && (
         <Text style={[styles.inputHint, { color: colors.textMuted }]}>
           {coordHint}
         </Text>
@@ -683,5 +764,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     marginTop: 6,
+  },
+  locatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 7,
   },
 });
