@@ -6,6 +6,7 @@ import {
   OFFLINE_RADIUS_PRESETS,
   computeTilesForRadius,
   computeTouristZoneViewport,
+  decodePolyline,
   getOsmTileUrl,
   getTileKey,
   resolvePlaceCoordinates,
@@ -19,6 +20,7 @@ import type {
   OfflineMapMetadata,
   OfflineMapProgress,
   OfflineMapRadiusKm,
+  OfflineMapStyleId,
   OfflineStreetWay,
   PlaceDTO,
 } from '../types/models';
@@ -68,6 +70,12 @@ export async function loadOfflineMapMetadata(): Promise<OfflineMapMetadata | nul
         parsed.radiusKm === 35
           ? parsed.radiusKm
           : 25,
+      styleId:
+        parsed.styleId === 'esri_streets' ||
+        parsed.styleId === 'esri_sat' ||
+        parsed.styleId === 'osm'
+          ? parsed.styleId
+          : 'esri_streets',
       tileCount: Number(parsed.tileCount) || 0,
       totalRequestedTiles: Number(parsed.totalRequestedTiles) || 0,
       downloadedBytes: Number(parsed.downloadedBytes) || 0,
@@ -117,6 +125,67 @@ interface OverpassElement {
   tags?: Record<string, string>;
 }
 
+async function fetchCelendinElevationGrid(): Promise<number[][] | null> {
+  // Grilla 5x5 sobre el casco urbano de Celendín (-6.888..-6.842, -78.172..-78.120)
+  const lats: number[] = [];
+  const lngs: number[] = [];
+  for (let r = 0; r < 5; r++) {
+    const lat = -6.888 + (r / 4) * (-6.842 - -6.888);
+    for (let c = 0; c < 5; c++) {
+      const lng = -78.172 + (c / 4) * (-78.120 - -78.172);
+      lats.push(Number(lat.toFixed(5)));
+      lngs.push(Number(lng.toFixed(5)));
+    }
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(
+      ','
+    )}&longitude=${lngs.join(',')}`;
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as { elevation?: number[] };
+    const arr = data?.elevation;
+    if (!Array.isArray(arr) || arr.length < 25) return null;
+    const grid: number[][] = [];
+    for (let r = 0; r < 5; r++) {
+      grid.push(arr.slice(r * 5, r * 5 + 5).map((v) => Number(v) || 2625));
+    }
+    return grid;
+  } catch {
+    return null;
+  }
+}
+
+function sampleGridElevation(
+  grid: number[][] | null,
+  lat: number,
+  lng: number
+): number {
+  if (!grid) {
+    // Gradiente aproximado de Celendín (hacia el oeste/San Isidro sube)
+    return 2625 + (-78.145 - lng) * 4000;
+  }
+  const u = Math.max(0, Math.min(1, (lat - -6.888) / (-6.842 - -6.888)));
+  const v = Math.max(0, Math.min(1, (lng - -78.172) / (-78.120 - -78.172)));
+  const r = Math.min(3, Math.floor(u * 4));
+  const c = Math.min(3, Math.floor(v * 4));
+  const du = u * 4 - r;
+  const dv = v * 4 - c;
+  const e00 = grid[r][c];
+  const e01 = grid[r][c + 1];
+  const e10 = grid[r + 1][c];
+  const e11 = grid[r + 1][c + 1];
+  return (
+    e00 * (1 - du) * (1 - dv) +
+    e01 * (1 - du) * dv +
+    e10 * du * (1 - dv) +
+    e11 * du * dv
+  );
+}
+
 export async function fetchAndCacheCelendinStreets(): Promise<
   OfflineStreetWay[]
 > {
@@ -130,15 +199,18 @@ export async function fetchAndCacheCelendinStreets(): Promise<
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': 'AppTurismoCelendin/1.0',
-      },
-      body: `data=${encodeURIComponent(query)}`,
-      signal: controller.signal,
-    });
+    const [res, elevGrid] = await Promise.all([
+      fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'AppTurismoCelendin/1.0',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      }),
+      fetchCelendinElevationGrid(),
+    ]);
     clearTimeout(timer);
     if (!res.ok) return loadCachedCelendinStreets();
 
@@ -186,11 +258,20 @@ export async function fetchAndCacheCelendinStreets(): Promise<
           ? 'track'
           : 'street';
 
+      const startPt = oneway === 'reverse' ? pts[pts.length - 1] : pts[0];
+      const endPt = oneway === 'reverse' ? pts[0] : pts[pts.length - 1];
+      const elevStart = sampleGridElevation(elevGrid, startPt[0], startPt[1]);
+      const elevEnd = sampleGridElevation(elevGrid, endPt[0], endPt[1]);
+      const diff = elevEnd - elevStart;
+      const slope: OfflineStreetWay['slope'] =
+        diff > 1.5 ? 'up' : diff < -1.5 ? 'down' : 'flat';
+
       streets.push({
         id: el.id,
         name: tags.name || '',
         oneway,
         roadClass,
+        slope,
         points: pts,
       });
     }
@@ -221,11 +302,121 @@ interface OsrmApiResponse {
   routes?: OsrmRouteCandidate[];
 }
 
+interface ValhallaManeuver {
+  type?: number;
+  instruction?: string;
+  verbal_pre_transition_instruction?: string;
+  street_names?: string[];
+  length?: number;
+  time?: number;
+  begin_shape_index?: number;
+}
+
+interface ValhallaResponse {
+  trip?: {
+    summary?: { length?: number; time?: number };
+    legs?: Array<{
+      shape?: string;
+      maneuvers?: ValhallaManeuver[];
+    }>;
+  };
+}
+
+export async function fetchValhallaCarRoute(
+  origin: GeoPoint,
+  placeId: string,
+  destination: GeoPoint,
+  isEn = false
+): Promise<CachedRoadRoute | null> {
+  const payload = {
+    locations: [
+      { lat: origin.latitude, lon: origin.longitude, type: 'break' },
+      { lat: destination.latitude, lon: destination.longitude, type: 'break' },
+    ],
+    costing: 'auto',
+    costing_options: {
+      auto: {
+        use_tracks: 0.1,
+        use_highways: 0.85,
+        use_tolls: 0.5,
+      },
+    },
+    directions_options: {
+      units: 'kilometers',
+      language: isEn ? 'en-US' : 'es-ES',
+    },
+  };
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7500);
+    const url = `https://valhalla1.openstreetmap.de/route?json=${encodeURIComponent(
+      JSON.stringify(payload)
+    )}`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'AppTurismoCelendin/1.0' },
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as ValhallaResponse;
+    const leg = data?.trip?.legs?.[0];
+    if (!leg?.shape) return null;
+
+    const coordinates = decodePolyline(leg.shape, 6);
+    if (coordinates.length < 2) return null;
+
+    const steps: CachedRoadStep[] = (leg.maneuvers || [])
+      .filter((m) => typeof m.begin_shape_index === 'number')
+      .map((m) => {
+        const idx = Math.max(
+          0,
+          Math.min(coordinates.length - 1, m.begin_shape_index || 0)
+        );
+        const pt = coordinates[idx];
+        return {
+          latitude: pt[0],
+          longitude: pt[1],
+          distanceMeters: (Number(m.length) || 0) * 1000,
+          durationSeconds: Number(m.time) || 0,
+          maneuverType: m.type === 4 || m.type === 5 ? 'arrive' : 'turn',
+          roadName: m.street_names?.[0],
+          verbalInstruction:
+            m.verbal_pre_transition_instruction || m.instruction,
+        };
+      });
+
+    const summary = data.trip?.summary;
+    return {
+      placeId,
+      coordinates,
+      distanceMeters: (Number(summary?.length) || 0) * 1000,
+      durationSeconds: Number(summary?.time) || 0,
+      steps,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSingleRoadRoute(
   origin: GeoPoint,
   placeId: string,
-  destination: GeoPoint
+  destination: GeoPoint,
+  isEn = false
 ): Promise<CachedRoadRoute | null> {
+  // 1. Intentar primero con Valhalla (motor automotriz con evasión de trochas y calles en contra)
+  const valhallaRoute = await fetchValhallaCarRoute(
+    origin,
+    placeId,
+    destination,
+    isEn
+  );
+  if (valhallaRoute) return valhallaRoute;
+
+  // 2. Respaldo con OSRM filtrando por la ruta más accesible
   const url =
     `https://router.project-osrm.org/route/v1/driving/` +
     `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
@@ -350,6 +541,7 @@ export async function clearOfflineMapStorage(): Promise<void> {
 
 export async function downloadOfflineProvinceMap(options: {
   radiusKm: OfflineMapRadiusKm;
+  styleId?: OfflineMapStyleId;
   places: PlaceDTO[];
   onProgress?: (progress: OfflineMapProgress) => void;
   shouldCancel?: () => boolean;
@@ -359,6 +551,7 @@ export async function downloadOfflineProvinceMap(options: {
   metadata?: OfflineMapMetadata;
   error?: string;
 }> {
+  const styleId: OfflineMapStyleId = options.styleId || 'esri_streets';
   const preset =
     OFFLINE_RADIUS_PRESETS.find((p) => p.km === options.radiusKm) ||
     OFFLINE_RADIUS_PRESETS[1];
@@ -394,7 +587,7 @@ export async function downloadOfflineProvinceMap(options: {
       const batch = tiles.slice(i, i + batchSize);
       await Promise.all(
         batch.map(async (tile) => {
-          const url = getOsmTileUrl(tile);
+          const url = getOsmTileUrl(tile, styleId);
           try {
             const res = await fetch(url, { mode: 'cors' });
             if (res.ok) {
@@ -436,8 +629,8 @@ export async function downloadOfflineProvinceMap(options: {
       const batch = tiles.slice(i, i + batchSize);
       await Promise.all(
         batch.map(async (tile) => {
-          const url = getOsmTileUrl(tile);
-          const fileName = `${getTileKey(tile)}.png`;
+          const url = getOsmTileUrl(tile, styleId);
+          const fileName = `${getTileKey(tile, styleId)}.png`;
           const destFile = new File(tilesDir, fileName);
           try {
             const downloaded = await File.downloadFileAsync(url, destFile, {
@@ -486,6 +679,7 @@ export async function downloadOfflineProvinceMap(options: {
   const metadata: OfflineMapMetadata = {
     downloaded: true,
     radiusKm: preset.km,
+    styleId,
     tileCount: downloadedCount,
     totalRequestedTiles: tiles.length,
     downloadedBytes: totalBytes,
@@ -533,6 +727,7 @@ export function buildOfflineMapViewerHtml(params: {
   nextTurnPoint?: GeoPoint | null;
   streets?: OfflineStreetWay[];
   showTrafficDirections?: boolean;
+  styleId?: OfflineMapStyleId;
   navActive?: boolean;
   darkMode: boolean;
   isEn: boolean;
@@ -540,6 +735,7 @@ export function buildOfflineMapViewerHtml(params: {
   initialZoom?: number;
 }): string {
   const zoneViewport = computeTouristZoneViewport(params.pins);
+  const activeStyle: OfflineMapStyleId = params.styleId || 'esri_streets';
   const payload = JSON.stringify({
     pins: params.pins,
     selectedPlaceId: params.selectedPlaceId,
@@ -551,6 +747,7 @@ export function buildOfflineMapViewerHtml(params: {
     nextTurnPoint: params.nextTurnPoint ?? null,
     streets: params.streets ?? [],
     showTrafficDirections: params.showTrafficDirections !== false,
+    styleId: activeStyle,
     navActive: Boolean(params.navActive),
     center: zoneViewport.center,
     darkMode: params.darkMode,
@@ -601,7 +798,9 @@ export function buildOfflineMapViewerHtml(params: {
       <button class="ctrlBtn" id="zoomOutBtn" aria-label="Zoom out">−</button>
       <button class="ctrlBtn" id="centerBtn" aria-label="Center">◎</button>
     </div>
-    <div class="attribution">© OpenStreetMap</div>
+    <div class="attribution" id="attribEl">${
+      activeStyle === 'osm' ? '© OpenStreetMap' : '© Esri · ArcGIS'
+    }</div>
   </div>
   <script>
     (function() {
@@ -655,14 +854,25 @@ export function buildOfflineMapViewerHtml(params: {
         draw();
       }
 
+      function getTileRemoteUrl(z, x, y) {
+        if (CFG.styleId === 'esri_streets') {
+          return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/' + z + '/' + y + '/' + x;
+        }
+        if (CFG.styleId === 'esri_sat') {
+          return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + y + '/' + x;
+        }
+        return 'https://tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png';
+      }
+
       function loadTile(z, x, y) {
-        var key = z + '_' + x + '_' + y;
+        var stylePrefix = CFG.styleId || 'esri_streets';
+        var key = stylePrefix + '_' + z + '_' + x + '_' + y;
         if (tileCache[key]) return tileCache[key];
 
         var entry = { status: 'loading', img: null };
         tileCache[key] = entry;
 
-        var osmUrl = 'https://tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png';
+        var osmUrl = getTileRemoteUrl(z, x, y);
         var img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = function() {
@@ -721,6 +931,11 @@ export function buildOfflineMapViewerHtml(params: {
         if (next.nextTurnPoint !== undefined) CFG.nextTurnPoint = next.nextTurnPoint;
         if (Array.isArray(next.streets)) CFG.streets = next.streets;
         if (next.showTrafficDirections !== undefined) CFG.showTrafficDirections = Boolean(next.showTrafficDirections);
+        if (next.styleId && next.styleId !== CFG.styleId) {
+          CFG.styleId = next.styleId;
+          var attrib = document.getElementById('attribEl');
+          if (attrib) attrib.textContent = CFG.styleId === 'osm' ? '© OpenStreetMap' : '© Esri · ArcGIS';
+        }
         if (next.navActive !== undefined) {
           var wasActive = CFG.navActive;
           CFG.navActive = Boolean(next.navActive);
@@ -809,7 +1024,23 @@ export function buildOfflineMapViewerHtml(params: {
           };
         }
 
-        // Draw drivable street references & one-way arrows (when zoomed in >= 12.5)
+        // Draw drivable street references: Subida (up), Bajada (down), En contra (wrong-way)
+        var activeDestPin = CFG.selectedPlaceId
+          ? CFG.pins.find(function(p) { return p.id === CFG.selectedPlaceId; })
+          : null;
+        var travelOrigin = CFG.userLocation || { latitude: -6.86543, longitude: -78.14547 };
+        var travelVec = null;
+        if (activeDestPin) {
+          var tOriginPx = toScreen(travelOrigin.latitude, travelOrigin.longitude);
+          var tDestPx = toScreen(activeDestPin.latitude, activeDestPin.longitude);
+          var tvx = tDestPx.x - tOriginPx.x;
+          var tvy = tDestPx.y - tOriginPx.y;
+          var tvLen = Math.hypot(tvx, tvy);
+          if (tvLen > 4) {
+            travelVec = { x: tvx / tvLen, y: tvy / tvLen };
+          }
+        }
+
         if (CFG.showTrafficDirections && Array.isArray(CFG.streets) && CFG.streets.length > 0 && zoom >= 12.2) {
           for (var sIdx = 0; sIdx < CFG.streets.length; sIdx++) {
             var st = CFG.streets[sIdx];
@@ -828,12 +1059,34 @@ export function buildOfflineMapViewerHtml(params: {
             }
 
             if (st.oneway !== 'no') {
-              ctx.lineWidth = 3;
-              ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+              var isRev = st.oneway === 'reverse';
+              var sStart = isRev ? screenPts[screenPts.length - 1] : screenPts[0];
+              var sEnd = isRev ? screenPts[0] : screenPts[screenPts.length - 1];
+              var sDx = sEnd.x - sStart.x;
+              var sDy = sEnd.y - sStart.y;
+              var sLen = Math.hypot(sDx, sDy);
+              var isAgainstRoute = false;
+              if (travelVec && sLen > 4) {
+                var dot = (sDx / sLen) * travelVec.x + (sDy / sLen) * travelVec.y;
+                if (dot < -0.35) isAgainstRoute = true;
+              }
+
+              var lineColor = isAgainstRoute
+                ? 'rgba(244, 63, 94, 0.72)'
+                : st.slope === 'up'
+                ? 'rgba(16, 185, 129, 0.72)'
+                : 'rgba(2, 132, 199, 0.72)';
+              var arrowColor = isAgainstRoute
+                ? '#F43F5E'
+                : st.slope === 'up'
+                ? '#10B981'
+                : '#0284C7';
+
+              ctx.lineWidth = 3.2;
+              ctx.strokeStyle = lineColor;
               ctx.stroke();
 
-              // Flechas direccionales indicando el sentido legal de circulación
-              var isRev = st.oneway === 'reverse';
+              // Flechas direccionales (o X roja si va en contra)
               for (var k = 0; k < screenPts.length - 1; k++) {
                 var a = isRev ? screenPts[k + 1] : screenPts[k];
                 var b = isRev ? screenPts[k] : screenPts[k + 1];
@@ -847,14 +1100,35 @@ export function buildOfflineMapViewerHtml(params: {
                 var ang = Math.atan2(segDy, segDx);
                 ctx.save();
                 ctx.translate(mx, my);
-                ctx.rotate(ang);
+                if (isAgainstRoute) {
+                  ctx.strokeStyle = '#F43F5E';
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  ctx.moveTo(-3.5, -3.5);
+                  ctx.lineTo(3.5, 3.5);
+                  ctx.moveTo(3.5, -3.5);
+                  ctx.lineTo(-3.5, 3.5);
+                  ctx.stroke();
+                } else {
+                  ctx.rotate(ang);
+                  ctx.beginPath();
+                  ctx.moveTo(5.5, 0);
+                  ctx.lineTo(-4, -3.5);
+                  ctx.lineTo(-2, 0);
+                  ctx.lineTo(-4, 3.5);
+                  ctx.closePath();
+                  ctx.fillStyle = arrowColor;
+                  ctx.fill();
+                }
+                ctx.restore();
+              }
+
+              // Marca discreta roja (X) en el extremo prohibido de entrada en contra
+              if (!isAgainstRoute && sLen > 24 && sEnd.x >= 0 && sEnd.x <= w && sEnd.y >= 0 && sEnd.y <= h) {
+                ctx.save();
                 ctx.beginPath();
-                ctx.moveTo(5, 0);
-                ctx.lineTo(-4, -3.5);
-                ctx.lineTo(-2, 0);
-                ctx.lineTo(-4, 3.5);
-                ctx.closePath();
-                ctx.fillStyle = '#0284C7';
+                ctx.arc(sEnd.x, sEnd.y, 4.2, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(244, 63, 94, 0.85)';
                 ctx.fill();
                 ctx.restore();
               }
@@ -865,7 +1139,10 @@ export function buildOfflineMapViewerHtml(params: {
               ctx.stroke();
             } else if (st.roadClass === 'main') {
               ctx.lineWidth = 3;
-              ctx.strokeStyle = 'rgba(16, 185, 129, 0.42)';
+              ctx.strokeStyle =
+                st.slope === 'up'
+                  ? 'rgba(16, 185, 129, 0.42)'
+                  : 'rgba(2, 132, 199, 0.38)';
               ctx.stroke();
             }
             ctx.restore();
@@ -1179,6 +1456,7 @@ export async function prepareNativeOfflineMapFile(params: {
   nextTurnPoint?: GeoPoint | null;
   streets?: OfflineStreetWay[];
   showTrafficDirections?: boolean;
+  styleId?: OfflineMapStyleId;
   navActive?: boolean;
   darkMode: boolean;
   isEn: boolean;

@@ -10,11 +10,9 @@ import type {
   CreatePlaceDTO,
   CreatePlaceReviewDTO,
   CreateTransportAgencyDTO,
-  CultureItemDTO,
   DeleteResultDTO,
   DirectoryItemDTO,
   EmergencyNumberDTO,
-  GalleryImageDTO,
   HomeBannerDTO,
   PlaceDTO,
   RateDirectoryItemDTO,
@@ -152,10 +150,6 @@ export const authApi = {
 export const getPlaces = (): Promise<PlaceDTO[]> => request<PlaceDTO[]>('/places');
 export const getDirectory = (): Promise<DirectoryItemDTO[]> =>
   request<DirectoryItemDTO[]>('/directory');
-export const getCulture = (): Promise<CultureItemDTO[]> =>
-  request<CultureItemDTO[]>('/culture');
-export const getGalleryImages = (): Promise<GalleryImageDTO[]> =>
-  request<GalleryImageDTO[]>('/images');
 
 export const createPlace = (place: CreatePlaceDTO): Promise<PlaceDTO> =>
   request<PlaceDTO>('/places', {

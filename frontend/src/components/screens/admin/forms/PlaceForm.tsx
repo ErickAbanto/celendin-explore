@@ -61,7 +61,7 @@ export default function PlaceForm({
         setLocating(true);
         setCoordHint('Buscando coordenadas...');
         try {
-          const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+          const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&q=${encodeURIComponent(
             `${trimmed}, Celendín, Cajamarca, Perú`
           )}&limit=1`;
           const res = await fetch(url, {
@@ -73,19 +73,46 @@ export default function PlaceForm({
           const rows = (await res.json()) as Array<{
             lat?: string;
             lon?: string;
+            display_name?: string;
+            address?: {
+              road?: string;
+              suburb?: string;
+              village?: string;
+              town?: string;
+              city?: string;
+              state?: string;
+            };
           }>;
           const first = rows?.[0];
           if (!cancelled && first && !manualCoordsRef.current) {
             const latNum = parseFloat(String(first.lat || ''));
             const lonNum = parseFloat(String(first.lon || ''));
             if (!Number.isNaN(latNum) && !Number.isNaN(lonNum)) {
+              const addr = first.address || {};
+              const shortLoc = [
+                addr.road || addr.suburb || addr.village,
+                addr.town || addr.city || 'Celendín',
+              ]
+                .filter(Boolean)
+                .join(', ');
+              const fullLoc = shortLoc
+                ? `${shortLoc} · Celendín, Cajamarca`
+                : 'Celendín, Cajamarca';
+
               setForm((p) => ({
                 ...p,
                 lat: String(Number(latNum.toFixed(6))),
                 lng: String(Number(lonNum.toFixed(6))),
+                ubicacion: p.ubicacion.trim() ? p.ubicacion : fullLoc,
+                direccionCorta: p.direccionCorta.trim()
+                  ? p.direccionCorta
+                  : shortLoc || 'Celendín',
+                mapsQuery: p.mapsQuery.trim()
+                  ? p.mapsQuery
+                  : `${trimmed}, ${shortLoc || 'Celendín'}, Cajamarca, Perú`,
               }));
               setCoordHint(
-                `Coordenadas encontradas: ${latNum.toFixed(5)}, ${lonNum.toFixed(5)}`
+                `Ubicación y coordenadas encontradas: ${latNum.toFixed(5)}, ${lonNum.toFixed(5)}`
               );
               return;
             }

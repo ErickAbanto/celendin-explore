@@ -100,6 +100,7 @@ export default function AdminPanelModal() {
     adminVisible,
     setAdminVisible,
     adminInitialTab,
+    openOfflineMap,
     darkMode,
   } = useSavedPlaces();
 
@@ -540,8 +541,18 @@ export default function AdminPanelModal() {
       return;
     }
 
+    const createdNewPlaceId =
+      activeTab === 'places' && !editingId && res.place?.id
+        ? res.place.id
+        : null;
+
     setMode('list');
     setEditingId(null);
+
+    if (createdNewPlaceId) {
+      handleClosePanel();
+      openOfflineMap(createdNewPlaceId);
+    }
   };
 
   const handleConfirmDelete = async (id: string) => {

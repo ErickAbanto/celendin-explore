@@ -205,12 +205,6 @@ export type AdminEntityUnion =
   | TransportAgencyDTO
   | HomeBannerDTO;
 
-export type LocalizedPlace = PlaceDTO;
-export type LocalizedDirectoryItem = DirectoryItemDTO;
-export type LocalizedEmergency = EmergencyNumberDTO;
-export type LocalizedTransport = TransportAgencyDTO;
-export type AppLanguage = LanguageCode;
-
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface NotificationPreferences {
@@ -241,10 +235,12 @@ export type PlatformPermissionStatus =
   | 'unavailable';
 
 export type OfflineMapRadiusKm = 15 | 25 | 35;
+export type OfflineMapStyleId = 'esri_streets' | 'esri_sat' | 'osm';
 
 export interface OfflineMapMetadata {
   downloaded: boolean;
   radiusKm: OfflineMapRadiusKm;
+  styleId?: OfflineMapStyleId;
   tileCount: number;
   totalRequestedTiles: number;
   downloadedBytes: number;
@@ -268,6 +264,7 @@ export interface CachedRoadStep {
   maneuverType: string;
   maneuverModifier?: string;
   roadName?: string;
+  verbalInstruction?: string;
 }
 
 export interface CachedRoadRoute {
@@ -284,5 +281,6 @@ export interface OfflineStreetWay {
   name: string;
   oneway: 'yes' | 'reverse' | 'no';
   roadClass: 'main' | 'street' | 'track';
+  slope?: 'up' | 'down' | 'flat';
   points: [number, number][];
 }

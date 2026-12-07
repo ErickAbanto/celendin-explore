@@ -44,10 +44,18 @@ import {
 import {
   clearOfflineMapStorage,
   downloadOfflineProvinceMap,
+  fetchAndCacheAllPlaceRoutes,
+  fetchAndCacheCelendinStreets,
   fetchSingleRoadRoute,
   loadOfflineMapMetadata,
   saveCachedRoadRoute,
 } from '../native/offlineMapStorage';
+import {
+  clearMapLibreOfflinePacks,
+  downloadMapLibreOfflinePack,
+  isMapLibreNativeAvailable,
+  loadMapLibreMetadata,
+} from '../native/mapLibreOffline';
 import {
   CELENDIN_CENTER,
   extractCoordsFromMapInput,
@@ -71,6 +79,7 @@ import type {
   OfflineMapMetadata,
   OfflineMapProgress,
   OfflineMapRadiusKm,
+  OfflineMapStyleId,
   PlaceDTO,
   PlaceFormState,
   SosFormState,
@@ -115,7 +124,10 @@ export interface SavedPlacesContextValue {
   offlineMapTargetPlaceId: string | null;
   openOfflineMap: (placeId?: string) => void;
   closeOfflineMap: () => void;
-  startOfflineMapDownload: (radiusKm: OfflineMapRadiusKm) => Promise<void>;
+  startOfflineMapDownload: (
+    radiusKm: OfflineMapRadiusKm,
+    styleId?: OfflineMapStyleId
+  ) => Promise<void>;
   cancelOfflineMapDownload: () => void;
   removeOfflineMap: () => Promise<void>;
   weatherSyncKey: number;
@@ -376,13 +388,17 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [cached, storedSettings, mapMeta] = await Promise.all([
+      const [cached, storedSettings, mapMeta, mapLibreMeta] = await Promise.all([
         loadOfflineCache(),
         loadAppSettings(),
         loadOfflineMapMetadata(),
+        loadMapLibreMetadata(),
       ]);
-      if (active && mapMeta) {
-        setOfflineMapMeta(mapMeta);
+      const effectiveMeta = isMapLibreNativeAvailable()
+        ? mapLibreMeta || mapMeta
+        : mapMeta;
+      if (active && effectiveMeta) {
+        setOfflineMapMeta(effectiveMeta);
       }
       if (active && cached) {
         if (cached.places.length > 0) {
@@ -566,19 +582,39 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const startOfflineMapDownload = useCallback(
-    async (radiusKm: OfflineMapRadiusKm): Promise<void> => {
+    async (
+      radiusKm: OfflineMapRadiusKm,
+      styleId: OfflineMapStyleId = 'esri_streets'
+    ): Promise<void> => {
       if (offlineMapDownloading) return;
       cancelMapDownloadRef.current = false;
       setOfflineMapError(null);
       setOfflineMapDownloading(true);
       setOfflineMapProgress({ completed: 0, total: 1, bytes: 0 });
       try {
-        const res = await downloadOfflineProvinceMap({
-          radiusKm,
-          places,
-          onProgress: (p) => setOfflineMapProgress(p),
-          shouldCancel: () => cancelMapDownloadRef.current,
-        });
+        const res = isMapLibreNativeAvailable()
+          ? await (async () => {
+              const packRes = await downloadMapLibreOfflinePack({
+                radiusKm,
+                styleId,
+                onProgress: (p) => setOfflineMapProgress(p),
+                shouldCancel: () => cancelMapDownloadRef.current,
+              });
+              if (packRes.ok && !cancelMapDownloadRef.current) {
+                void Promise.allSettled([
+                  fetchAndCacheAllPlaceRoutes(places),
+                  fetchAndCacheCelendinStreets(),
+                ]);
+              }
+              return packRes;
+            })()
+          : await downloadOfflineProvinceMap({
+              radiusKm,
+              styleId,
+              places,
+              onProgress: (p) => setOfflineMapProgress(p),
+              shouldCancel: () => cancelMapDownloadRef.current,
+            });
         if (res.ok && res.metadata) {
           setOfflineMapMeta(res.metadata);
           setOfflineReadyState(true);
@@ -602,7 +638,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const removeOfflineMap = useCallback(async (): Promise<void> => {
-    await clearOfflineMapStorage();
+    await Promise.all([clearMapLibreOfflinePacks(), clearOfflineMapStorage()]);
     setOfflineMapMeta(null);
     setOfflineMapProgress(null);
     setOfflineMapError(null);

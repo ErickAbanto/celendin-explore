@@ -1,3 +1,5 @@
+import type { OfflineMapStyleId, OfflineStreetWay } from '../types/models';
+
 export interface GeoPoint {
   latitude: number;
   longitude: number;
@@ -171,12 +173,61 @@ export function computeTilesForRadius(
   return tiles;
 }
 
-export function getOsmTileUrl(tile: TileCoord): string {
+export function getOsmTileUrl(
+  tile: TileCoord,
+  styleId: OfflineMapStyleId = 'esri_streets'
+): string {
+  if (styleId === 'esri_streets') {
+    return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`;
+  }
+  if (styleId === 'esri_sat') {
+    return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${tile.z}/${tile.y}/${tile.x}`;
+  }
   return `https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`;
 }
 
-export function getTileKey(tile: TileCoord): string {
-  return `${tile.z}_${tile.x}_${tile.y}`;
+export function getTileKey(
+  tile: TileCoord,
+  styleId: OfflineMapStyleId = 'esri_streets'
+): string {
+  return `${styleId}_${tile.z}_${tile.x}_${tile.y}`;
+}
+
+export function decodePolyline(
+  encoded: string,
+  precision = 6
+): [number, number][] {
+  const factor = Math.pow(10, precision);
+  const coords: [number, number][] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let result = 0;
+    let shift = 0;
+    let b: number;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < encoded.length);
+    const dLat = result & 1 ? ~(result >> 1) : result >> 1;
+    lat += dLat;
+
+    result = 0;
+    shift = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20 && index < encoded.length);
+    const dLng = result & 1 ? ~(result >> 1) : result >> 1;
+    lng += dLng;
+
+    coords.push([lat / factor, lng / factor]);
+  }
+  return coords;
 }
 
 const KNOWN_CELENDIN_COORDS: Record<string, GeoPoint> = {
@@ -464,14 +515,6 @@ export function projectPointOntoRoute(
   };
 }
 
-export function computeRemainingRouteDistanceKm(
-  userPos: GeoPoint,
-  routeCoords: readonly [number, number][] | undefined,
-  destination: GeoPoint
-): number {
-  return projectPointOntoRoute(userPos, routeCoords, destination).remainingKm;
-}
-
 export function estimateRemainingMinutes(
   remainingKm: number,
   currentSpeedMps?: number | null,
@@ -684,6 +727,117 @@ export function formatManeuverInstruction(
     ? 'Continue'
     : 'Continúa';
   return `${base}${roadSuffix}`;
+}
+
+export function checkWrongWayOnStreet(
+  userPos: GeoPoint,
+  userHeadingDeg: number | null | undefined,
+  streets: readonly OfflineStreetWay[]
+): { wrongWay: boolean; streetName: string } | null {
+  if (
+    userHeadingDeg == null ||
+    !Number.isFinite(userHeadingDeg) ||
+    !streets ||
+    streets.length === 0
+  ) {
+    return null;
+  }
+
+  const hRad = deg2rad(userHeadingDeg);
+  const hx = Math.sin(hRad);
+  const hy = Math.cos(hRad);
+  const cosLat = Math.max(0.2, Math.cos(deg2rad(userPos.latitude)));
+
+  let bestStreet: OfflineStreetWay | null = null;
+  let bestDistKm = Infinity;
+  let bestDot = 0;
+
+  for (const st of streets) {
+    if (st.oneway === 'no' || st.points.length < 2) continue;
+    const isRev = st.oneway === 'reverse';
+    for (let i = 0; i < st.points.length - 1; i++) {
+      const a = isRev ? st.points[i + 1] : st.points[i];
+      const b = isRev ? st.points[i] : st.points[i + 1];
+      const mid: GeoPoint = {
+        latitude: (a[0] + b[0]) / 2,
+        longitude: (a[1] + b[1]) / 2,
+      };
+      const d = haversineDistanceKm(userPos, mid);
+      if (d < 0.028 && d < bestDistKm) {
+        const dx = (b[1] - a[1]) * cosLat;
+        const dy = b[0] - a[0];
+        const len = Math.hypot(dx, dy);
+        if (len > 1e-8) {
+          const dot = (dx / len) * hx + (dy / len) * hy;
+          bestDistKm = d;
+          bestStreet = st;
+          bestDot = dot;
+        }
+      }
+    }
+  }
+
+  if (bestStreet && bestDot < -0.55) {
+    return {
+      wrongWay: true,
+      streetName: bestStreet.name || 'esta calle',
+    };
+  }
+  return null;
+}
+
+export function findNearestDrivableStreetHint(
+  origin: GeoPoint,
+  destination: GeoPoint,
+  streets: readonly OfflineStreetWay[],
+  isEn: boolean
+): string | null {
+  if (!streets || streets.length === 0) return null;
+
+  const cosLat = Math.max(0.2, Math.cos(deg2rad(origin.latitude)));
+  const destDx = (destination.longitude - origin.longitude) * cosLat;
+  const destDy = destination.latitude - origin.latitude;
+  const destLen = Math.hypot(destDx, destDy);
+  if (destLen < 1e-8) return null;
+  const ux = destDx / destLen;
+  const uy = destDy / destLen;
+
+  let bestName = '';
+  let bestScore = -Infinity;
+
+  for (const st of streets) {
+    if (st.points.length < 2) continue;
+    const isRev = st.oneway === 'reverse';
+    const a = isRev ? st.points[st.points.length - 1] : st.points[0];
+    const b = isRev ? st.points[0] : st.points[st.points.length - 1];
+    const mid: GeoPoint = {
+      latitude: (a[0] + b[0]) / 2,
+      longitude: (a[1] + b[1]) / 2,
+    };
+    const d = haversineDistanceKm(origin, mid);
+    if (d > 0.35) continue;
+
+    const dx = (b[1] - a[1]) * cosLat;
+    const dy = b[0] - a[0];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-8) continue;
+
+    const dot = (dx / len) * ux + (dy / len) * uy;
+    // Si es doble sentido, puede ir en ambos sentidos; si es oneway, solo si va a favor (dot > 0)
+    const legalAlignment = st.oneway === 'no' ? Math.abs(dot) : dot;
+    if (st.oneway !== 'no' && dot < 0.1) continue;
+
+    const score = legalAlignment * 10 - d * 15 + (st.name ? 2 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestName = st.name || (isEn ? 'the drivable road' : 'la vía transitable');
+    }
+  }
+
+  if (!bestName) return null;
+  return isEn
+    ? `Follow the legal direction along ${bestName}`
+    : `Toma el sentido habilitado por ${bestName}`;
 }
 
 export function formatSpokenDistance(km: number, isEn: boolean): string {

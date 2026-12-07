@@ -56,10 +56,12 @@ import {
   bearingToCardinal,
   buildSpokenStartAnnouncement,
   buildSpokenStepAnnouncement,
+  checkWrongWayOnStreet,
   computeBearingDegrees,
   computeTouristZoneViewport,
   estimateRemainingMinutes,
   fetchOsrmCarRouteSummary,
+  findNearestDrivableStreetHint,
   formatArrivalClock,
   formatDistanceLabel,
   formatDurationCompact,
@@ -76,10 +78,15 @@ import {
   speakNavigationGuidance,
   stopVoiceGuidance,
 } from '../native/voiceGuidance';
+import { isMapLibreNativeAvailable } from '../native/mapLibreOffline';
+import OfflineMapLibreCanvas, {
+  type OfflineMapLibreCanvasHandle,
+} from './OfflineMapLibreCanvas';
 import SettingsBottomSheet from './settings/SettingsBottomSheet';
 import type {
   CachedRoadRoute,
   OfflineMapRadiusKm,
+  OfflineMapStyleId,
   OfflineStreetWay,
 } from '../types/models';
 
@@ -225,6 +232,9 @@ function OfflineMapContent() {
   const [selectedRadius, setSelectedRadius] = useState<OfflineMapRadiusKm>(
     offlineMapMeta?.radiusKm || 25
   );
+  const [selectedStyle, setSelectedStyle] = useState<OfflineMapStyleId>(
+    offlineMapMeta?.styleId || 'esri_streets'
+  );
 
   // Mismo arreglo filtrado por radio (15 km, 25 km, 35 km) para marcadores y tarjetitas inferiores
   const pins = useMemo(() => {
@@ -265,25 +275,46 @@ function OfflineMapContent() {
   const [arrived, setArrived] = useState(false);
   const [voiceMuted, setVoiceMuted] = useState(false);
 
+  const mapLibreRef = useRef<OfflineMapLibreCanvasHandle | null>(null);
+  const useMapLibre = useMemo(() => isMapLibreNativeAvailable(), []);
   const webViewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const pinsScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const pinChipXRef = useRef<Record<string, number>>({});
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
   const webWatchIdRef = useRef<number | null>(null);
   const lastSpokenKeyRef = useRef<string | null>(null);
   const lastDirectMilestoneKmRef = useRef<number | null>(null);
+  const lastWrongWayAlertAtRef = useRef<number>(0);
   const spokenArrivalRef = useRef(false);
 
   useEffect(() => {
     if (offlineMapTargetPlaceId) {
       setSelectedPlaceId(offlineMapTargetPlaceId);
+      setArrived(false);
     }
   }, [offlineMapTargetPlaceId]);
+
+  // Desplaza automáticamente la cintita inferior hasta la tarjetita del lugar activo
+  useEffect(() => {
+    if (!selectedPlaceId) return;
+    const x = pinChipXRef.current[selectedPlaceId];
+    if (typeof x === 'number') {
+      pinsScrollRef.current?.scrollTo({
+        x: Math.max(0, x - 20),
+        animated: true,
+      });
+    }
+  }, [selectedPlaceId, pins.length]);
 
   useEffect(() => {
     void loadCachedRoadRoutes().then(setCachedRoutes);
     void loadCachedCelendinStreets().then((cached) => {
-      if (cached.length > 0) setStreetWays(cached);
-      else void fetchAndCacheCelendinStreets().then(setStreetWays);
+      if (cached.length > 0 && cached[0].slope) {
+        setStreetWays(cached);
+      } else {
+        void fetchAndCacheCelendinStreets().then(setStreetWays);
+      }
     });
   }, [offlineMapMeta?.downloadedAt]);
 
@@ -419,10 +450,15 @@ function OfflineMapContent() {
         ? Math.round(userSpeedMps * 3.6)
         : null;
 
-    // Próximo giro si existe ruta vial guardada
-    let instructionText = isEn
-      ? `Head ${cardinal} toward ${selectedPin.nombre}`
-      : `Dirígete al ${cardinal} hacia ${selectedPin.nombre}`;
+    // Próximo giro si existe ruta vial guardada, o guía por calle transitable cercana
+    const streetHint = !hasRoadPolyline
+      ? findNearestDrivableStreetHint(origin, selectedPin, streetWays, isEn)
+      : null;
+    let instructionText =
+      streetHint ||
+      (isEn
+        ? `Head ${cardinal} toward ${selectedPin.nombre}`
+        : `Dirígete al ${cardinal} hacia ${selectedPin.nombre}`);
     let stepDistKm = distKm;
     let stepDistLabel = formatDistanceLabel(distKm);
     let stepKey = `direct_${selectedPin.id}`;
@@ -447,12 +483,14 @@ function OfflineMapContent() {
       if (nextStep) {
         stepDistKm = haversineDistanceKm(projection.snappedPoint, nextStep);
         stepDistLabel = formatDistanceLabel(stepDistKm);
-        instructionText = formatManeuverInstruction(
-          nextStep.maneuverType,
-          nextStep.maneuverModifier,
-          nextStep.roadName,
-          isEn
-        );
+        instructionText =
+          nextStep.verbalInstruction?.trim() ||
+          formatManeuverInstruction(
+            nextStep.maneuverType,
+            nextStep.maneuverModifier,
+            nextStep.roadName,
+            isEn
+          );
         stepKey = `step_${selectedPin.id}_${nextIdx}`;
         nextTurnPoint = {
           latitude: nextStep.latitude,
@@ -486,13 +524,31 @@ function OfflineMapContent() {
     userCoords,
     activeRoadRoute,
     osrmSummary,
+    streetWays,
     navActive,
     userSpeedMps,
     isEn,
   ]);
 
-  // Inicializa el mapa HTML una sola vez por tema / descarga (sin recargar en cada tick GPS)
+  const wrongWayStatus = useMemo(() => {
+    if (!navActive || !userCoords || (userSpeedMps ?? 0) < 1.5) return null;
+    return checkWrongWayOnStreet(userCoords, userHeading, streetWays);
+  }, [navActive, userCoords, userHeading, userSpeedMps, streetWays]);
+
   useEffect(() => {
+    if (!wrongWayStatus?.wrongWay) return;
+    const now = Date.now();
+    if (now - lastWrongWayAlertAtRef.current < 18000) return;
+    lastWrongWayAlertAtRef.current = now;
+    const msg = isEn
+      ? `Warning, you are driving the wrong way on ${wrongWayStatus.streetName}. Turn onto a legal street.`
+      : `Atención, estás circulando en contra por ${wrongWayStatus.streetName}. Toma una vía en sentido permitido.`;
+    void speakNavigationGuidance(msg, language, voiceMuted);
+  }, [wrongWayStatus, isEn, language, voiceMuted]);
+
+  // Inicializa el mapa HTML una sola vez por tema / descarga (solo fallback Web / Expo Go)
+  useEffect(() => {
+    if (useMapLibre) return;
     let active = true;
     (async () => {
       const src = await prepareNativeOfflineMapFile({
@@ -506,6 +562,7 @@ function OfflineMapContent() {
         nextTurnPoint: routeMetrics?.nextTurnPoint ?? null,
         streets: streetWays,
         showTrafficDirections,
+        styleId: selectedStyle,
         navActive,
         darkMode,
         isEn,
@@ -516,12 +573,24 @@ function OfflineMapContent() {
     return () => {
       active = false;
     };
-    // Solo regenerar HTML al cambiar el catálogo, tema o descarga del mapa
+    // Solo regenerar HTML al cambiar el catálogo, tema, estilo o descarga del mapa
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pins, darkMode, isEn, offlineMapMeta?.downloaded]);
+  }, [pins, darkMode, isEn, offlineMapMeta?.downloaded, selectedStyle]);
 
   const pushLiveStateToMap = useCallback(
     (extra?: { centerOnUser?: boolean; centerOnPlaceId?: string }) => {
+      if (useMapLibre) {
+        if (extra?.centerOnUser && userCoords) {
+          mapLibreRef.current?.flyToPoint(userCoords, 15.5);
+        } else if (extra?.centerOnPlaceId) {
+          const target = pins.find((p) => p.id === extra.centerOnPlaceId);
+          if (target) {
+            mapLibreRef.current?.flyToPoint(target, 15);
+          }
+        }
+        return;
+      }
+
       const payload = {
         pins,
         selectedPlaceId,
@@ -533,6 +602,7 @@ function OfflineMapContent() {
         nextTurnPoint: routeMetrics?.nextTurnPoint ?? null,
         streets: streetWays,
         showTrafficDirections,
+        styleId: selectedStyle,
         navActive,
         ...extra,
       };
@@ -560,7 +630,9 @@ function OfflineMapContent() {
       routeMetrics?.nextTurnPoint,
       streetWays,
       showTrafficDirections,
+      selectedStyle,
       navActive,
+      useMapLibre,
     ]
   );
 
@@ -678,9 +750,17 @@ function OfflineMapContent() {
     lastDirectMilestoneKmRef.current = haversineDistanceKm(currentPt, selectedPin);
 
     let routeForSpeech = activeRoadRoute;
-    if (routeForSpeech) {
+    const isStaleOrigin =
+      !routeForSpeech?.coordinates?.length ||
+      haversineDistanceKm(currentPt, {
+        latitude: routeForSpeech.coordinates[0][0],
+        longitude: routeForSpeech.coordinates[0][1],
+      }) > 0.12;
+
+    const fetchArgs = [currentPt, selectedPin.id, selectedPin, isEn] as const;
+    if (!isStaleOrigin && routeForSpeech) {
       // Actualiza en segundo plano si hay conexión, sin demorar el inicio por voz
-      void fetchSingleRoadRoute(currentPt, selectedPin.id, selectedPin).then(
+      void fetchSingleRoadRoute(...fetchArgs).then(
         async (fresh) => {
           if (fresh) {
             const updated = await saveCachedRoadRoute(fresh);
@@ -690,8 +770,8 @@ function OfflineMapContent() {
       );
     } else {
       const quickRoute = await Promise.race([
-        fetchSingleRoadRoute(currentPt, selectedPin.id, selectedPin),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+        fetchSingleRoadRoute(...fetchArgs),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
       ]);
       if (quickRoute) {
         routeForSpeech = quickRoute;
@@ -720,6 +800,9 @@ function OfflineMapContent() {
     const startCardinal = bearingToCardinal(startBearing, isEn);
     const firstStep =
       routeForSpeech?.steps?.[1] || routeForSpeech?.steps?.[0];
+    const startHint = !Boolean(routeForSpeech?.coordinates?.length)
+      ? findNearestDrivableStreetHint(currentPt, selectedPin, streetWays, isEn)
+      : null;
     const firstInstruction = firstStep
       ? formatManeuverInstruction(
           firstStep.maneuverType,
@@ -727,7 +810,7 @@ function OfflineMapContent() {
           firstStep.roadName,
           isEn
         )
-      : undefined;
+      : startHint || undefined;
 
     const startSpeech = buildSpokenStartAnnouncement({
       destinationName: selectedPin.nombre,
@@ -735,7 +818,9 @@ function OfflineMapContent() {
       etaMins: startEtaMins,
       cardinal: startCardinal,
       firstInstruction,
-      hasRoadRoute: Boolean(routeForSpeech?.coordinates?.length),
+      hasRoadRoute: Boolean(
+        routeForSpeech?.coordinates?.length || firstInstruction
+      ),
       isEn,
     });
     void speakNavigationGuidance(startSpeech, language, voiceMuted);
@@ -985,21 +1070,37 @@ function OfflineMapContent() {
           style={[
             styles.navHudBanner,
             {
-              backgroundColor: arrived ? '#107C53' : '#0E4B37',
-              borderBottomColor: 'rgba(52, 211, 153, 0.3)',
+              backgroundColor: wrongWayStatus?.wrongWay
+                ? '#BE123C'
+                : arrived
+                ? '#107C53'
+                : '#0E4B37',
+              borderBottomColor: wrongWayStatus?.wrongWay
+                ? 'rgba(251, 113, 133, 0.5)'
+                : 'rgba(52, 211, 153, 0.3)',
             },
           ]}
         >
           <View style={styles.navHudIcon}>
             <Feather
-              name={arrived ? 'check-circle' : 'navigation'}
+              name={
+                wrongWayStatus?.wrongWay
+                  ? 'alert-octagon'
+                  : arrived
+                  ? 'check-circle'
+                  : 'navigation'
+              }
               size={20}
-              color="#34D399"
+              color={wrongWayStatus?.wrongWay ? '#FFE4E6' : '#34D399'}
             />
           </View>
           <View style={styles.navHudTextCol}>
             <Text style={styles.navHudPrimary}>
-              {arrived
+              {wrongWayStatus?.wrongWay
+                ? isEn
+                  ? `Wrong way on ${wrongWayStatus.streetName}`
+                  : `¡En contra por ${wrongWayStatus.streetName}!`
+                : arrived
                 ? isEn
                   ? `You have arrived at ${selectedPin?.nombre}!`
                   : `¡Has llegado a ${selectedPin?.nombre}!`
@@ -1082,7 +1183,7 @@ function OfflineMapContent() {
             ) : (
               <Pressable
                 onPress={() => {
-                  void startOfflineMapDownload(selectedRadius);
+                  void startOfflineMapDownload(selectedRadius, selectedStyle);
                 }}
                 style={({ pressed }) => [
                   styles.dlBtn,
@@ -1172,7 +1273,26 @@ function OfflineMapContent() {
 
       {/* Visor Interactivo de Mapa Offline */}
       <View style={styles.mapArea}>
-        {mapSource ? (
+        {useMapLibre ? (
+          <OfflineMapLibreCanvas
+            ref={mapLibreRef}
+            pins={pins}
+            selectedPlaceId={selectedPlaceId}
+            userLocation={userCoords}
+            routeCoordinates={activeRoadRoute?.coordinates ?? null}
+            snappedRoutePoint={routeMetrics?.snappedRoutePoint ?? null}
+            snappedSegmentIndex={routeMetrics?.snappedSegmentIndex ?? 0}
+            nextTurnPoint={routeMetrics?.nextTurnPoint ?? null}
+            streets={streetWays}
+            showTrafficDirections={showTrafficDirections}
+            styleId={selectedStyle}
+            navActive={navActive}
+            onSelectPlace={(placeId) => {
+              setSelectedPlaceId(placeId);
+              setArrived(false);
+            }}
+          />
+        ) : mapSource ? (
           Platform.OS === 'web' ? (
             <iframe
               ref={iframeRef}
@@ -1212,39 +1332,82 @@ function OfflineMapContent() {
           </View>
         )}
 
-        {/* Control compacto de sentidos viales y leyenda */}
+        {/* Control compacto de sentidos viales, estilo de mapa y leyenda */}
         <View style={styles.trafficOverlayWrap} pointerEvents="box-none">
-          <Pressable
-            onPress={() => setShowTrafficDirections((v) => !v)}
-            style={({ pressed }) => [
-              styles.trafficToggleBtn,
-              {
-                backgroundColor: showTrafficDirections
-                  ? 'rgba(14, 75, 55, 0.92)'
-                  : darkMode
-                  ? 'rgba(15, 24, 21, 0.9)'
-                  : 'rgba(255, 255, 255, 0.92)',
-                borderColor: showTrafficDirections
-                  ? 'rgba(52, 211, 153, 0.45)'
-                  : C.border,
-              },
-              pressed && { opacity: 0.8 },
-            ]}
-          >
-            <Feather
-              name="git-branch"
-              size={13}
-              color={showTrafficDirections ? '#34D399' : C.textSecondary}
-            />
-            <Text
-              style={[
-                styles.trafficToggleText,
-                { color: showTrafficDirections ? '#FFFFFF' : C.text },
+          <View style={styles.mapToolbarRow}>
+            <Pressable
+              onPress={() => setShowTrafficDirections((v) => !v)}
+              style={({ pressed }) => [
+                styles.trafficToggleBtn,
+                {
+                  backgroundColor: showTrafficDirections
+                    ? 'rgba(14, 75, 55, 0.92)'
+                    : darkMode
+                    ? 'rgba(15, 24, 21, 0.9)'
+                    : 'rgba(255, 255, 255, 0.92)',
+                  borderColor: showTrafficDirections
+                    ? 'rgba(52, 211, 153, 0.45)'
+                    : C.border,
+                },
+                pressed && { opacity: 0.8 },
               ]}
             >
-              {isEn ? 'Streets' : 'Sentidos'}
-            </Text>
-          </Pressable>
+              <Feather
+                name="git-branch"
+                size={13}
+                color={showTrafficDirections ? '#34D399' : C.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.trafficToggleText,
+                  { color: showTrafficDirections ? '#FFFFFF' : C.text },
+                ]}
+              >
+                {isEn ? 'Streets' : 'Sentidos'}
+              </Text>
+            </Pressable>
+
+            <View
+              style={[
+                styles.styleSwitchWrap,
+                {
+                  backgroundColor: darkMode
+                    ? 'rgba(10, 20, 16, 0.9)'
+                    : 'rgba(255, 255, 255, 0.92)',
+                  borderColor: C.border,
+                },
+              ]}
+            >
+              {(
+                [
+                  { id: 'esri_streets', label: isEn ? 'Streets' : 'Callejero' },
+                  { id: 'esri_sat', label: isEn ? 'Sat' : 'Satélite' },
+                  { id: 'osm', label: 'OSM' },
+                ] as const
+              ).map((opt) => {
+                const active = selectedStyle === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => setSelectedStyle(opt.id)}
+                    style={[
+                      styles.stylePill,
+                      active && { backgroundColor: '#0F5C41' },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stylePillText,
+                        { color: active ? '#FFFFFF' : C.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
 
           {showTrafficDirections && (
             <View
@@ -1259,15 +1422,21 @@ function OfflineMapContent() {
               ]}
             >
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#0284C7' }]} />
+                <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
                 <Text style={[styles.legendText, { color: C.textSecondary }]}>
-                  {isEn ? '1-way ▶' : '1 sentido ▶'}
+                  {isEn ? 'Uphill ▲' : 'Subida ▲'}
                 </Text>
               </View>
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
+                <View style={[styles.legendDot, { backgroundColor: '#0284C7' }]} />
                 <Text style={[styles.legendText, { color: C.textSecondary }]}>
-                  {isEn ? '2-way' : 'Transitable'}
+                  {isEn ? 'Downhill ▼' : 'Bajada ▼'}
+                </Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#F43F5E' }]} />
+                <Text style={[styles.legendText, { color: C.textSecondary }]}>
+                  {isEn ? 'Wrong way ✕' : 'En contra ✕'}
                 </Text>
               </View>
               <View style={styles.legendItem}>
@@ -1361,6 +1530,7 @@ function OfflineMapContent() {
         ) : (
           <>
             <ScrollView
+              ref={pinsScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.pinsStrip}
@@ -1370,6 +1540,15 @@ function OfflineMapContent() {
                 return (
                   <Pressable
                     key={pin.id}
+                    onLayout={(e) => {
+                      pinChipXRef.current[pin.id] = e.nativeEvent.layout.x;
+                      if (selectedPlaceId === pin.id) {
+                        pinsScrollRef.current?.scrollTo({
+                          x: Math.max(0, e.nativeEvent.layout.x - 20),
+                          animated: true,
+                        });
+                      }
+                    }}
                     onPress={() => {
                       setSelectedPlaceId(pin.id);
                       setArrived(false);
@@ -1706,8 +1885,31 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     left: 12,
+    right: 60,
     gap: 6,
     alignItems: 'flex-start',
+  },
+  mapToolbarRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  styleSwitchWrap: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 2,
+    gap: 2,
+  },
+  stylePill: {
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  stylePillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   trafficToggleBtn: {
     flexDirection: 'row',

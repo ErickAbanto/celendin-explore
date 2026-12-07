@@ -38,7 +38,8 @@
         {
           "locationWhenInUsePermission": "Explora Celendín utiliza tu ubicación para actualizar el clima local, mostrar lugares cercanos y guiarte en el mapa offline."
         }
-      ]
+      ],
+      "@maplibre/maplibre-react-native"
     ]
   }
 }
