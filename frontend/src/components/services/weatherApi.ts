@@ -4,6 +4,20 @@ import {
 } from '../constants/config';
 import type { WeatherClassification, WeatherData } from '../types/models';
 
+const DEFAULT_LAT = -6.8659;
+const DEFAULT_LNG = -78.1449;
+
+export function buildOpenMeteoUrl(
+  latitude: number,
+  longitude: number
+): string {
+  return `https://api.open-meteo.com/v1/forecast?latitude=${latitude.toFixed(
+    4
+  )}&longitude=${longitude.toFixed(
+    4
+  )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&hourly=precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
+}
+
 export const DEFAULT_CELENDIN_WEATHER: WeatherData = {
   temp: 14,
   tempMax: 18,
@@ -20,6 +34,10 @@ export const DEFAULT_CELENDIN_WEATHER: WeatherData = {
   iconColor: '#E2E8F0',
   windspeed: 11,
   updatedAt: 'En vivo',
+  latitude: DEFAULT_LAT,
+  longitude: DEFAULT_LNG,
+  locationLabel: 'Celendín, Cajamarca',
+  usingUserLocation: false,
 };
 
 export interface ClassifyWeatherInput {
@@ -160,11 +178,30 @@ interface WttrResponse {
   }>;
 }
 
-export async function fetchCelendinWeatherData(): Promise<
-  Partial<WeatherData> | null
-> {
+export interface WeatherLocationInput {
+  latitude: number;
+  longitude: number;
+  label?: string;
+}
+
+export async function fetchCelendinWeatherData(
+  userCoords?: WeatherLocationInput | null
+): Promise<Partial<WeatherData> | null> {
+  const hasUserCoords =
+    Boolean(userCoords) &&
+    Number.isFinite(userCoords?.latitude) &&
+    Number.isFinite(userCoords?.longitude);
+  const lat = hasUserCoords ? userCoords!.latitude : DEFAULT_LAT;
+  const lng = hasUserCoords ? userCoords!.longitude : DEFAULT_LNG;
+  const weatherUrl = hasUserCoords
+    ? buildOpenMeteoUrl(lat, lng)
+    : CELENDIN_WEATHER_URL;
+  const placeName = hasUserCoords
+    ? userCoords?.label || 'Tu ubicación actual'
+    : 'Celendín, Cajamarca';
+
   try {
-    const res = await fetch(`${CELENDIN_WEATHER_URL}&_ts=${Date.now()}`, {
+    const res = await fetch(`${weatherUrl}&_ts=${Date.now()}`, {
       cache: 'no-store',
     });
     const data = (await res.json()) as OpenMeteoResponse;
@@ -226,18 +263,28 @@ export async function fetchCelendinWeatherData(): Promise<
       precipitation: Number(cur.precipitation || 0),
       rainProb: Math.round(nextHourRainProb),
       desc: classified.desc,
-      detailEs: classified.detailEs,
-      detailEn: classified.detailEn,
+      detailEs: hasUserCoords
+        ? `${classified.detailEs.replace('en la provincia de Celendín', `en ${placeName}`).replace('en Celendín', `en ${placeName}`)}`
+        : classified.detailEs,
+      detailEn: hasUserCoords
+        ? `${classified.detailEn.replace('in Celendín province', `at ${placeName}`).replace('in Celendín', `at ${placeName}`)}`
+        : classified.detailEn,
       icon: classified.icon,
       iconColor: classified.iconColor,
       windspeed: Math.round(Number(cur.wind_speed_10m) || 0),
       updatedAt: nowTime,
+      latitude: lat,
+      longitude: lng,
+      locationLabel: placeName,
+      usingUserLocation: hasUserCoords,
     };
   } catch {
-    const resBackup = await fetch(
-      `${CELENDIN_WTTR_BACKUP_URL}&_ts=${Date.now()}`,
-      { cache: 'no-store' }
-    );
+    const backupUrl = hasUserCoords
+      ? `https://wttr.in/${lat.toFixed(4)},${lng.toFixed(4)}?format=j1`
+      : CELENDIN_WTTR_BACKUP_URL;
+    const resBackup = await fetch(`${backupUrl}&_ts=${Date.now()}`, {
+      cache: 'no-store',
+    });
     const wData = (await resBackup.json()) as WttrResponse;
     const cc = wData?.current_condition?.[0];
     const today = wData?.weather?.[0];
@@ -271,6 +318,10 @@ export async function fetchCelendinWeatherData(): Promise<
         hour: '2-digit',
         minute: '2-digit',
       }),
+      latitude: lat,
+      longitude: lng,
+      locationLabel: placeName,
+      usingUserLocation: hasUserCoords,
     };
   }
 }

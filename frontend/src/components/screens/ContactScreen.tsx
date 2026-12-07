@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import { getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import {
@@ -24,10 +24,13 @@ import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import { callPhoneNumber } from '../native/externalLinks';
 import ProfileHeroCard from './profile/ProfileHeroCard';
 import SavedPlacesSlider from './profile/SavedPlacesSlider';
-import PreferencesCard from './profile/PreferencesCard';
+import OfflineMapBanner from './home/OfflineMapBanner';
+import TransportSectionCard from './profile/TransportSectionCard';
+import ProfilePreferencesCard from './profile/ProfilePreferencesCard';
 import SosModal from './profile/SosModal';
 import TransportModal from './profile/TransportModal';
 import PlaceDetailScreen from './PlaceDetailScreen';
+import SettingsScreen from './SettingsScreen';
 import type {
   PlaceDTO,
   RootTabParamList,
@@ -45,9 +48,8 @@ export default function ContactScreen({ route, navigation }: Props) {
     emergencyNumbers: rawEmergencyNumbers,
     busAgencies: rawBusAgencies,
     darkMode,
-    setDarkMode,
+    themeMode,
     language,
-    setLanguage,
     setShowWelcome,
   } = useSavedPlaces();
 
@@ -67,6 +69,7 @@ export default function ContactScreen({ route, navigation }: Props) {
   );
 
   const [sosModalVisible, setSosModalVisible] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [transportModalType, setTransportModalType] =
     useState<TransportType | null>(null);
   const [lugarDetallePerfil, setLugarDetallePerfil] = useState<PlaceDTO | null>(
@@ -128,6 +131,7 @@ export default function ContactScreen({ route, navigation }: Props) {
     const resetAll = () => {
       setLugarDetallePerfil(null);
       setSosModalVisible(false);
+      setSettingsVisible(false);
       setTransportModalType(null);
       sosScroll.clearHighlight();
       transportScroll.clearHighlight();
@@ -176,24 +180,52 @@ export default function ContactScreen({ route, navigation }: Props) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {!!returnToTab && (
+        <View style={styles.topHeaderRow}>
+          <View style={styles.topHeaderLeft}>
+            {returnToTab ? (
+              <Pressable
+                style={[
+                  styles.backOriginPill,
+                  { backgroundColor: C.card, borderColor: C.border },
+                ]}
+                onPress={handleReturnOrigin}
+              >
+                <Ionicons name="arrow-back" size={16} color={C.primaryLight} />
+                <Text style={[styles.backOriginText, { color: C.text }]}>
+                  {isEn ? 'Back to Search' : 'Volver a Inicio'}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={[styles.screenTitle, { color: C.text }]}>
+                {isEn ? 'Profile' : 'Perfil'}
+              </Text>
+            )}
+          </View>
+
           <Pressable
-            style={[
-              styles.backOriginPill,
-              { backgroundColor: C.card, borderColor: C.border },
+            onPress={() => setSettingsVisible(true)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={isEn ? 'Settings' : 'Configuración'}
+            style={({ pressed }) => [
+              styles.settingsBtn,
+              pressed && styles.settingsBtnPressed,
             ]}
-            onPress={handleReturnOrigin}
           >
-            <Ionicons name="arrow-back" size={16} color={C.primaryLight} />
-            <Text style={[styles.backOriginText, { color: C.text }]}>
-              {isEn ? 'Back to Search' : 'Volver a Inicio'}
-            </Text>
+            <Feather name="settings" size={19} color="#2DD4BF" />
           </Pressable>
-        )}
+        </View>
 
         <ProfileHeroCard
           isEn={isEn}
           onPressSos={() => setSosModalVisible(true)}
+        />
+
+        <OfflineMapBanner
+          isEn={isEn}
+          darkMode={darkMode}
+          colors={C}
+          compact
         />
 
         <SavedPlacesSlider
@@ -209,31 +241,28 @@ export default function ContactScreen({ route, navigation }: Props) {
           }}
         />
 
-        <PreferencesCard
-          darkMode={darkMode}
-          language={language}
+        <TransportSectionCard
           isEn={isEn}
+          darkMode={darkMode}
           colors={C}
-          onToggleDarkMode={setDarkMode}
-          onChangeLanguage={setLanguage}
           onOpenTransport={setTransportModalType}
         />
 
-        <Pressable
-          style={[
-            styles.onboardingBtn,
-            { backgroundColor: C.card, borderColor: C.border },
-          ]}
-          onPress={() => setShowWelcome(true)}
-        >
-          <Ionicons name="refresh-outline" size={17} color={C.textSecondary} />
-          <Text style={[styles.onboardingBtnText, { color: C.textSecondary }]}>
-            {isEn
-              ? 'View Welcome Screen Again'
-              : 'Volver a ver Pantalla de Bienvenida'}
-          </Text>
-        </Pressable>
+        <ProfilePreferencesCard
+          themeMode={themeMode}
+          language={language}
+          isEn={isEn}
+          darkMode={darkMode}
+          colors={C}
+          onOpenSettings={() => setSettingsVisible(true)}
+          onOpenWelcome={() => setShowWelcome(true)}
+        />
       </ScrollView>
+
+      <SettingsScreen
+        visible={settingsVisible}
+        onClose={() => setSettingsVisible(false)}
+      />
 
       <SosModal
         visible={sosModalVisible}
@@ -265,7 +294,36 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   notchBar: { backgroundColor: '#0F5C41', width: '100%' },
   scroll: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 28 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 30 },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  topHeaderLeft: {
+    flex: 1,
+    paddingRight: 12,
+  },
+  screenTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  settingsBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#0E4B37',
+    borderWidth: 1,
+    borderColor: 'rgba(45, 212, 191, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsBtnPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.94 }],
+  },
   backOriginPill: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -275,19 +333,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    marginBottom: 12,
   },
   backOriginText: { fontSize: 12.5, fontWeight: '700' },
-  onboardingBtn: {
-    marginTop: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  onboardingBtnText: { fontSize: 12.5, fontWeight: '700' },
 });

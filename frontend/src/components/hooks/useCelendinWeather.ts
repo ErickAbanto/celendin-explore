@@ -4,9 +4,13 @@ import {
   DEFAULT_CELENDIN_WEATHER,
   fetchCelendinWeatherData,
 } from '../services/weatherApi';
+import { getCurrentUserCoordinates } from '../native/platformPermissions';
 import type { WeatherData } from '../types/models';
 
-export function useCelendinWeather(intervalMs = 60000): {
+export function useCelendinWeather(
+  intervalMs = 60000,
+  locationSyncKey?: unknown
+): {
   liveWeather: WeatherData;
   refreshWeather: () => Promise<void>;
 } {
@@ -16,12 +20,13 @@ export function useCelendinWeather(intervalMs = 60000): {
 
   const refreshWeather = useCallback(async () => {
     try {
-      const next = await fetchCelendinWeatherData();
+      const userCoords = await getCurrentUserCoordinates(true);
+      const next = await fetchCelendinWeatherData(userCoords);
       if (next) {
         setLiveWeather((prev) => ({ ...prev, ...next }));
       }
     } catch {
-      // Conserva lectura actual de Celendín
+      // Conserva lectura actual
     }
   }, []);
 
@@ -39,7 +44,7 @@ export function useCelendinWeather(intervalMs = 60000): {
       clearInterval(timer);
       sub.remove();
     };
-  }, [refreshWeather, intervalMs]);
+  }, [refreshWeather, intervalMs, locationSyncKey]);
 
   return { liveWeather, refreshWeather };
 }

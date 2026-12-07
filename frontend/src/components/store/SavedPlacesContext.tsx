@@ -8,7 +8,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
-import { AppState } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import { DEVICE_ID, MAX_REVIEWS_PER_ITEM } from '../constants/config';
 import {
   addDirectoryReview,
@@ -36,6 +36,24 @@ import {
   queuePendingProfilePatch,
   saveOfflineCache,
 } from '../native/offlineCache';
+import {
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  saveAppSettings,
+} from '../native/settingsStorage';
+import {
+  clearOfflineMapStorage,
+  downloadOfflineProvinceMap,
+  fetchSingleRoadRoute,
+  loadOfflineMapMetadata,
+  saveCachedRoadRoute,
+} from '../native/offlineMapStorage';
+import {
+  CELENDIN_CENTER,
+  extractCoordsFromMapInput,
+  geocodePlaceByQuery,
+  resolvePlaceCoordinates,
+} from '../utils/offlineMapMath';
 import type {
   ActionResult,
   AdminTab,
@@ -48,9 +66,15 @@ import type {
   HomeBannerDTO,
   HomeDestination,
   LanguageCode,
+  LocationPreferences,
+  NotificationPreferences,
+  OfflineMapMetadata,
+  OfflineMapProgress,
+  OfflineMapRadiusKm,
   PlaceDTO,
   PlaceFormState,
   SosFormState,
+  ThemeMode,
   TransportAgencyDTO,
   UpdateUserProfileDTO,
 } from '../types/models';
@@ -70,10 +94,32 @@ export interface SavedPlacesContextValue {
   setShowWelcome: React.Dispatch<React.SetStateAction<boolean>>;
   darkMode: boolean;
   setDarkMode: (value: boolean) => void;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  notificationPrefs: NotificationPreferences;
+  setNotificationPref: (
+    key: keyof NotificationPreferences,
+    value: boolean
+  ) => void;
+  locationPrefs: LocationPreferences;
+  setLocationPref: (key: keyof LocationPreferences, value: boolean) => void;
   language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
   offlineReady: boolean;
   setOfflineReady: (value: boolean) => void;
+  offlineMapMeta: OfflineMapMetadata | null;
+  offlineMapDownloading: boolean;
+  offlineMapProgress: OfflineMapProgress | null;
+  offlineMapError: string | null;
+  offlineMapVisible: boolean;
+  offlineMapTargetPlaceId: string | null;
+  openOfflineMap: (placeId?: string) => void;
+  closeOfflineMap: () => void;
+  startOfflineMapDownload: (radiusKm: OfflineMapRadiusKm) => Promise<void>;
+  cancelOfflineMapDownload: () => void;
+  removeOfflineMap: () => Promise<void>;
+  weatherSyncKey: number;
+  notifyLocationChanged: () => void;
   adminVisible: boolean;
   setAdminVisible: React.Dispatch<React.SetStateAction<boolean>>;
   adminInitialTab: AdminTab;
@@ -172,13 +218,35 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   >([]);
   const [busAgencies, setBusAgencies] = useState<TransportAgencyDTO[]>([]);
 
+  const systemColorScheme = useColorScheme();
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [deviceRatings, setDeviceRatings] = useState<Record<string, number>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [showWelcome, setShowWelcome] = useState(true);
-  const [darkMode, setDarkModeState] = useState(false);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
+  const [notificationPrefs, setNotificationPrefsState] =
+    useState<NotificationPreferences>(DEFAULT_APP_SETTINGS.notifications);
+  const [locationPrefs, setLocationPrefsState] = useState<LocationPreferences>(
+    DEFAULT_APP_SETTINGS.location
+  );
   const [language, setLanguageState] = useState<LanguageCode>('es');
   const [offlineReady, setOfflineReadyState] = useState(false);
+  const [offlineMapMeta, setOfflineMapMeta] =
+    useState<OfflineMapMetadata | null>(null);
+  const [offlineMapDownloading, setOfflineMapDownloading] = useState(false);
+  const [offlineMapProgress, setOfflineMapProgress] =
+    useState<OfflineMapProgress | null>(null);
+  const [offlineMapError, setOfflineMapError] = useState<string | null>(null);
+  const [offlineMapVisible, setOfflineMapVisible] = useState(false);
+  const [offlineMapTargetPlaceId, setOfflineMapTargetPlaceId] = useState<
+    string | null
+  >(null);
+  const [weatherSyncKey, setWeatherSyncKey] = useState(0);
+  const cancelMapDownloadRef = useRef(false);
+
+  const darkMode =
+    themeMode === 'dark' ||
+    (themeMode === 'system' && systemColorScheme === 'dark');
 
   const [adminVisible, setAdminVisible] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('places');
@@ -186,6 +254,8 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   const deletedPlaceIdsRef = useRef(new Set<string>());
   const deletedDirIdsRef = useRef(new Set<string>());
   const hasHydratedCacheRef = useRef(false);
+  const hasHydratedSettingsRef = useRef(false);
+  const hasStoredThemeModeRef = useRef(false);
   const syncInFlightRef = useRef<Promise<void> | null>(null);
   const lastSyncAtRef = useRef(0);
   const cacheSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -277,8 +347,11 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
           if (Array.isArray(prof.savedPlaceIds)) {
             setSavedIds(prof.savedPlaceIds);
           }
-          if (typeof prof.darkMode === 'boolean') {
-            setDarkModeState(prof.darkMode);
+          if (
+            typeof prof.darkMode === 'boolean' &&
+            !hasStoredThemeModeRef.current
+          ) {
+            // Mantener tema del sistema por defecto salvo que el usuario haya elegido uno
           }
           if (prof.language === 'es' || prof.language === 'en') {
             setLanguageState(prof.language);
@@ -303,7 +376,14 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const cached = await loadOfflineCache();
+      const [cached, storedSettings, mapMeta] = await Promise.all([
+        loadOfflineCache(),
+        loadAppSettings(),
+        loadOfflineMapMetadata(),
+      ]);
+      if (active && mapMeta) {
+        setOfflineMapMeta(mapMeta);
+      }
       if (active && cached) {
         if (cached.places.length > 0) {
           setPlaces((prev) => (prev.length > 0 ? prev : cached.places));
@@ -336,11 +416,22 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
             Object.keys(prev).length > 0 ? prev : cached.deviceRatings
           );
         }
-        setDarkModeState(cached.darkMode);
+        if (!storedSettings?.hasStoredThemeMode) {
+          setThemeModeState('system');
+        }
         setLanguageState(cached.language);
         setOfflineReadyState(cached.offlineReady);
       }
+      if (active && storedSettings) {
+        if (storedSettings.hasStoredThemeMode) {
+          hasStoredThemeModeRef.current = true;
+          setThemeModeState(storedSettings.settings.themeMode);
+        }
+        setNotificationPrefsState(storedSettings.settings.notifications);
+        setLocationPrefsState(storedSettings.settings.location);
+      }
       hasHydratedCacheRef.current = true;
+      hasHydratedSettingsRef.current = true;
       if (active) {
         void syncPlaces();
       }
@@ -401,6 +492,15 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     offlineReady,
   ]);
 
+  useEffect(() => {
+    if (!hasHydratedSettingsRef.current) return;
+    void saveAppSettings({
+      themeMode,
+      notifications: notificationPrefs,
+      location: locationPrefs,
+    });
+  }, [themeMode, notificationPrefs, locationPrefs]);
+
   const persistProfilePatch = (patch: UpdateUserProfileDTO): void => {
     saveProfile(DEVICE_ID, patch).catch(() => {
       void queuePendingProfilePatch(patch);
@@ -417,10 +517,96 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const setDarkMode = (value: boolean): void => {
-    setDarkModeState(Boolean(value));
-    persistProfilePatch({ darkMode: Boolean(value) });
-  };
+  const setThemeMode = useCallback(
+    (mode: ThemeMode): void => {
+      const normalized: ThemeMode =
+        mode === 'dark' || mode === 'system' ? mode : 'light';
+      hasStoredThemeModeRef.current = true;
+      setThemeModeState(normalized);
+      const nextDark =
+        normalized === 'dark' ||
+        (normalized === 'system' && systemColorScheme === 'dark');
+      persistProfilePatch({ darkMode: nextDark });
+    },
+    [systemColorScheme]
+  );
+
+  const setDarkMode = useCallback(
+    (value: boolean): void => {
+      setThemeMode(value ? 'dark' : 'light');
+    },
+    [setThemeMode]
+  );
+
+  const setNotificationPref = useCallback(
+    (key: keyof NotificationPreferences, value: boolean): void => {
+      setNotificationPrefsState((prev) => ({ ...prev, [key]: Boolean(value) }));
+    },
+    []
+  );
+
+  const setLocationPref = useCallback(
+    (key: keyof LocationPreferences, value: boolean): void => {
+      setLocationPrefsState((prev) => ({ ...prev, [key]: Boolean(value) }));
+    },
+    []
+  );
+
+  const notifyLocationChanged = useCallback((): void => {
+    setWeatherSyncKey((k) => k + 1);
+  }, []);
+
+  const openOfflineMap = useCallback((placeId?: string): void => {
+    setOfflineMapTargetPlaceId(placeId || null);
+    setOfflineMapVisible(true);
+  }, []);
+
+  const closeOfflineMap = useCallback((): void => {
+    setOfflineMapVisible(false);
+  }, []);
+
+  const startOfflineMapDownload = useCallback(
+    async (radiusKm: OfflineMapRadiusKm): Promise<void> => {
+      if (offlineMapDownloading) return;
+      cancelMapDownloadRef.current = false;
+      setOfflineMapError(null);
+      setOfflineMapDownloading(true);
+      setOfflineMapProgress({ completed: 0, total: 1, bytes: 0 });
+      try {
+        const res = await downloadOfflineProvinceMap({
+          radiusKm,
+          places,
+          onProgress: (p) => setOfflineMapProgress(p),
+          shouldCancel: () => cancelMapDownloadRef.current,
+        });
+        if (res.ok && res.metadata) {
+          setOfflineMapMeta(res.metadata);
+          setOfflineReadyState(true);
+          persistProfilePatch({ offlineReady: true });
+        } else if (!res.cancelled && res.error) {
+          setOfflineMapError(res.error);
+        }
+      } catch {
+        setOfflineMapError(
+          'No se pudo completar la descarga del mapa. Verifica tu conexión.'
+        );
+      } finally {
+        setOfflineMapDownloading(false);
+      }
+    },
+    [offlineMapDownloading, places]
+  );
+
+  const cancelOfflineMapDownload = useCallback((): void => {
+    cancelMapDownloadRef.current = true;
+  }, []);
+
+  const removeOfflineMap = useCallback(async (): Promise<void> => {
+    await clearOfflineMapStorage();
+    setOfflineMapMeta(null);
+    setOfflineMapProgress(null);
+    setOfflineMapError(null);
+  }, []);
 
   const setLanguage = (lang: LanguageCode): void => {
     const normalized: LanguageCode = lang === 'en' ? 'en' : 'es';
@@ -558,6 +744,21 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       String(input?.mapsQuery || '').trim() ||
       `${nombre}, ${ubicacion}, Celendín, Cajamarca, Perú`;
 
+    const rawLat = Number(input?.lat);
+    const rawLng = Number(input?.lng);
+    const hasExplicitCoords =
+      input?.lat !== undefined &&
+      input?.lat !== '' &&
+      input?.lng !== undefined &&
+      input?.lng !== '' &&
+      Number.isFinite(rawLat) &&
+      Number.isFinite(rawLng) &&
+      Math.abs(rawLat) <= 90 &&
+      Math.abs(rawLng) <= 180;
+    const extracted = extractCoordsFromMapInput(mapEmbedUrl || mapsQuery);
+    const lat = hasExplicitCoords ? rawLat : extracted?.latitude;
+    const lng = hasExplicitCoords ? rawLng : extracted?.longitude;
+
     return {
       payload: {
         nombre,
@@ -576,6 +777,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
         desc,
         imagen,
         mapEmbedUrl,
+        ...(lat !== undefined && lng !== undefined ? { lat, lng } : {}),
         mapsQuery,
         esExperienciaHoy: Boolean(input?.esExperienciaHoy),
       },
@@ -587,6 +789,16 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   ): Promise<ActionResult> => {
     const { error, payload } = buildPlacePayload(input, true);
     if (error || !payload) return { ok: false, error };
+
+    if (payload.lat === undefined || payload.lng === undefined) {
+      const geo = await geocodePlaceByQuery(
+        payload.mapsQuery || `${payload.nombre}, ${payload.ubicacion}, Celendín`
+      );
+      if (geo) {
+        payload.lat = geo.latitude;
+        payload.lng = geo.longitude;
+      }
+    }
 
     const newPlace: CreatePlaceDTO = {
       ...payload,
@@ -600,9 +812,22 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       const created = await createPlace(newPlace);
       const saved = normalizePlace({
         ...created,
+        ...(payload.lat !== undefined && payload.lng !== undefined
+          ? { lat: payload.lat, lng: payload.lng }
+          : {}),
         esExperienciaHoy: Boolean(input?.esExperienciaHoy),
       });
       setPlaces((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
+
+      const destCoords = resolvePlaceCoordinates(saved);
+      if (destCoords) {
+        void fetchSingleRoadRoute(CELENDIN_CENTER, saved.id, destCoords).then(
+          (route) => {
+            if (route) void saveCachedRoadRoute(route);
+          }
+        );
+      }
+
       return { ok: true, place: saved };
     } catch (e) {
       return dbError(e);
@@ -616,20 +841,43 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     const { error, payload } = buildPlacePayload(input, false);
     if (error || !payload) return { ok: false, error };
 
+    if (payload.lat === undefined || payload.lng === undefined) {
+      const geo = await geocodePlaceByQuery(
+        payload.mapsQuery || `${payload.nombre}, ${payload.ubicacion}, Celendín`
+      );
+      if (geo) {
+        payload.lat = geo.latitude;
+        payload.lng = geo.longitude;
+      }
+    }
+
     try {
       const updated = await updatePlace(placeId, payload);
+      let updatedPlace: PlaceDTO | null = null;
       setPlaces((prev) =>
-        prev.map((item) =>
-          item.id === placeId
-            ? normalizePlace({
-                ...item,
-                ...payload,
-                ...(updated || {}),
-                esExperienciaHoy: Boolean(input?.esExperienciaHoy),
-              })
-            : item
-        )
+        prev.map((item) => {
+          if (item.id !== placeId) return item;
+          updatedPlace = normalizePlace({
+            ...item,
+            ...payload,
+            ...(updated || {}),
+            esExperienciaHoy: Boolean(input?.esExperienciaHoy),
+          });
+          return updatedPlace;
+        })
       );
+
+      const destCoords = resolvePlaceCoordinates(
+        updatedPlace || { id: placeId, ...payload }
+      );
+      if (destCoords) {
+        void fetchSingleRoadRoute(CELENDIN_CENTER, placeId, destCoords).then(
+          (route) => {
+            if (route) void saveCachedRoadRoute(route);
+          }
+        );
+      }
+
       return { ok: true };
     } catch (e) {
       return dbError(e);
@@ -972,10 +1220,29 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       setShowWelcome,
       darkMode,
       setDarkMode,
+      themeMode,
+      setThemeMode,
+      notificationPrefs,
+      setNotificationPref,
+      locationPrefs,
+      setLocationPref,
       language,
       setLanguage,
       offlineReady,
       setOfflineReady,
+      offlineMapMeta,
+      offlineMapDownloading,
+      offlineMapProgress,
+      offlineMapError,
+      offlineMapVisible,
+      offlineMapTargetPlaceId,
+      openOfflineMap,
+      closeOfflineMap,
+      startOfflineMapDownload,
+      cancelOfflineMapDownload,
+      removeOfflineMap,
+      weatherSyncKey,
+      notifyLocationChanged,
       adminVisible,
       setAdminVisible,
       adminInitialTab,
@@ -1013,8 +1280,28 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       refreshing,
       showWelcome,
       darkMode,
+      setDarkMode,
+      themeMode,
+      setThemeMode,
+      notificationPrefs,
+      setNotificationPref,
+      locationPrefs,
+      setLocationPref,
       language,
       offlineReady,
+      offlineMapMeta,
+      offlineMapDownloading,
+      offlineMapProgress,
+      offlineMapError,
+      offlineMapVisible,
+      offlineMapTargetPlaceId,
+      openOfflineMap,
+      closeOfflineMap,
+      startOfflineMapDownload,
+      cancelOfflineMapDownload,
+      removeOfflineMap,
+      weatherSyncKey,
+      notifyLocationChanged,
       adminVisible,
       adminInitialTab,
       openAdminPanel,

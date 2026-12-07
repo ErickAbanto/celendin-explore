@@ -423,6 +423,14 @@ export default function AdminPanelModal() {
         desc: p.desc || '',
         imagen: p.imagen || '',
         mapEmbedUrl: p.mapEmbedUrl || '',
+        lat:
+          p.lat != null && Number.isFinite(Number(p.lat))
+            ? String(p.lat)
+            : '',
+        lng:
+          p.lng != null && Number.isFinite(Number(p.lng))
+            ? String(p.lng)
+            : '',
         mapsQuery: p.mapsQuery || '',
       });
     } else if (activeTab === 'directory') {

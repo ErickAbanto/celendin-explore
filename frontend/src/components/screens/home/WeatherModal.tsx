@@ -37,7 +37,13 @@ export default function WeatherModal({
         >
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: colors.text }]}>
-              {isEn ? 'Weather in Celendín' : 'Clima en Celendín'}
+              {liveWeather.usingUserLocation
+                ? isEn
+                  ? `Weather · ${liveWeather.locationLabel || 'Your location'}`
+                  : `Clima · ${liveWeather.locationLabel || 'Tu ubicación'}`
+                : isEn
+                ? 'Weather in Celendín'
+                : 'Clima en Celendín'}
             </Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={22} color={colors.textSecondary} />
@@ -177,7 +183,11 @@ export default function WeatherModal({
             </View>
 
             <Text style={[styles.weatherCoordsFoot, { color: colors.textMuted }]}>
-              {isEn
+              {liveWeather.usingUserLocation
+                ? isEn
+                  ? `GPS Active (${(liveWeather.latitude ?? -6.8659).toFixed(4)}, ${(liveWeather.longitude ?? -78.1449).toFixed(4)}) · Updated: ${liveWeather.updatedAt}`
+                  : `Ubicación GPS activa (${(liveWeather.latitude ?? -6.8659).toFixed(4)}, ${(liveWeather.longitude ?? -78.1449).toFixed(4)}) · Actualizado: ${liveWeather.updatedAt}`
+                : isEn
                 ? `Celendín Province, Cajamarca (-6.8659, -78.1449) · 2,625 m a.s.l. · Updated: ${liveWeather.updatedAt}`
                 : `Provincia de Celendín, Cajamarca (-6.8659, -78.1449) · 2,625 m s.n.m. · Actualizado: ${liveWeather.updatedAt}`}
             </Text>

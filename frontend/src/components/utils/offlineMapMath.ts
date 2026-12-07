@@ -1,0 +1,657 @@
+export interface GeoPoint {
+  latitude: number;
+  longitude: number;
+}
+
+export interface TileCoord {
+  z: number;
+  x: number;
+  y: number;
+}
+
+export const CELENDIN_CENTER: GeoPoint = {
+  latitude: -6.8659,
+  longitude: -78.1449,
+};
+
+export interface OfflineRadiusPreset {
+  km: 15 | 25 | 35;
+  labelEs: string;
+  labelEn: string;
+  descEs: string;
+  descEn: string;
+  zooms: readonly number[];
+}
+
+export const OFFLINE_RADIUS_PRESETS: readonly OfflineRadiusPreset[] = [
+  {
+    km: 15,
+    labelEs: '15 km · Ciudad y entorno',
+    labelEn: '15 km · Town & nearby',
+    descEs: 'Celendín urbano, San Isidro, Jelig y talleres.',
+    descEn: 'Celendín town, San Isidro, Jelig & workshops.',
+    zooms: [12, 13, 14],
+  },
+  {
+    km: 25,
+    labelEs: '25 km · Provincia completa',
+    labelEn: '25 km · Full province',
+    descEs: 'Incluye Huasmín, El Cornelio, Llanguat y rutas clave.',
+    descEn: 'Includes Huasmín, El Cornelio, Llanguat & key routes.',
+    zooms: [11, 12, 13, 14],
+  },
+  {
+    km: 35,
+    labelEs: '35 km · Cobertura extendida',
+    labelEn: '35 km · Extended coverage',
+    descEs: 'Cobertura amplia de vías y valles de Celendín.',
+    descEn: 'Wide coverage of roads and valleys in Celendín.',
+    zooms: [11, 12, 13],
+  },
+];
+
+export function deg2rad(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+export function rad2deg(rad: number): number {
+  return (rad * 180) / Math.PI;
+}
+
+export function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
+  const R = 6371;
+  const dLat = deg2rad(b.latitude - a.latitude);
+  const dLon = deg2rad(b.longitude - a.longitude);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(deg2rad(a.latitude)) *
+      Math.cos(deg2rad(b.latitude)) *
+      sinLon *
+      sinLon;
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+export function computeBearingDegrees(from: GeoPoint, to: GeoPoint): number {
+  const lat1 = deg2rad(from.latitude);
+  const lat2 = deg2rad(to.latitude);
+  const dLon = deg2rad(to.longitude - from.longitude);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  return (rad2deg(Math.atan2(y, x)) + 360) % 360;
+}
+
+export function bearingToCardinal(deg: number, isEn: boolean): string {
+  const dirsEs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const dirsEn = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const idx = Math.round(deg / 45) % 8;
+  return isEn ? dirsEn[idx] : dirsEs[idx];
+}
+
+export function formatDistanceLabel(km: number): string {
+  if (!Number.isFinite(km) || km < 0) return '—';
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return `${km.toFixed(1)} km`;
+}
+
+export function lonToTileX(lon: number, zoom: number): number {
+  const n = Math.pow(2, zoom);
+  return Math.floor(((lon + 180) / 360) * n);
+}
+
+export function latToTileY(lat: number, zoom: number): number {
+  const latRad = deg2rad(lat);
+  const n = Math.pow(2, zoom);
+  return Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+  );
+}
+
+export function getBoundingBoxForRadius(
+  center: GeoPoint,
+  radiusKm: number
+): { minLat: number; maxLat: number; minLon: number; maxLon: number } {
+  const latDelta = radiusKm / 110.574;
+  const lonDelta =
+    radiusKm / (111.32 * Math.max(0.2, Math.cos(deg2rad(center.latitude))));
+  return {
+    minLat: center.latitude - latDelta,
+    maxLat: center.latitude + latDelta,
+    minLon: center.longitude - lonDelta,
+    maxLon: center.longitude + lonDelta,
+  };
+}
+
+export function computeTilesForRadius(
+  center: GeoPoint,
+  radiusKm: number,
+  zooms: readonly number[],
+  extraPoints: readonly GeoPoint[] = []
+): TileCoord[] {
+  const box = getBoundingBoxForRadius(center, radiusKm);
+  let { minLat, maxLat, minLon, maxLon } = box;
+
+  for (const pt of extraPoints) {
+    if (
+      Number.isFinite(pt.latitude) &&
+      Number.isFinite(pt.longitude) &&
+      haversineDistanceKm(center, pt) <= radiusKm + 8
+    ) {
+      minLat = Math.min(minLat, pt.latitude - 0.015);
+      maxLat = Math.max(maxLat, pt.latitude + 0.015);
+      minLon = Math.min(minLon, pt.longitude - 0.015);
+      maxLon = Math.max(maxLon, pt.longitude + 0.015);
+    }
+  }
+
+  const tiles: TileCoord[] = [];
+  for (const z of zooms) {
+    // Para zoom 14 acotamos al radio de 12 km alrededor del centro urbano y rutas principales
+    const effBox =
+      z >= 14
+        ? getBoundingBoxForRadius(center, Math.min(radiusKm, 11))
+        : { minLat, maxLat, minLon, maxLon };
+
+    const maxIndex = Math.pow(2, z) - 1;
+    const xMin = Math.max(0, lonToTileX(effBox.minLon, z));
+    const xMax = Math.min(maxIndex, lonToTileX(effBox.maxLon, z));
+    const yMin = Math.max(0, latToTileY(effBox.maxLat, z));
+    const yMax = Math.min(maxIndex, latToTileY(effBox.minLat, z));
+
+    for (let x = xMin; x <= xMax; x++) {
+      for (let y = yMin; y <= yMax; y++) {
+        tiles.push({ z, x, y });
+      }
+    }
+  }
+
+  return tiles;
+}
+
+export function getOsmTileUrl(tile: TileCoord): string {
+  return `https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`;
+}
+
+export function getTileKey(tile: TileCoord): string {
+  return `${tile.z}_${tile.x}_${tile.y}`;
+}
+
+const KNOWN_CELENDIN_COORDS: Record<string, GeoPoint> = {
+  'plaza-armas': { latitude: -6.8659, longitude: -78.1449 },
+  'casa-sombrero': { latitude: -6.8648, longitude: -78.1462 },
+  'mirador-san-isidro': { latitude: -6.8669, longitude: -78.1525 },
+  'cerro-jelij': { latitude: -6.8685, longitude: -78.1045 },
+  'banos-llanguat': { latitude: -6.8095, longitude: -78.1982 },
+  'catarata-cornelio': { latitude: -6.8375, longitude: -78.2585 },
+};
+
+export function extractCoordsFromMapInput(
+  raw?: string | null
+): GeoPoint | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const text = raw.trim();
+  if (!text) return null;
+
+  // Google Maps embed pb format: !2d<lng>!3d<lat>
+  const pb2d3d = text.match(/!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)/);
+  if (pb2d3d) {
+    const lat = Number(pb2d3d[2]);
+    const lng = Number(pb2d3d[1]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180
+    ) {
+      return { latitude: lat, longitude: lng };
+    }
+  }
+
+  // Google Maps embed pb format: !3d<lat>!4d<lng>
+  const pb3d4d = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (pb3d4d) {
+    const lat = Number(pb3d4d[1]);
+    const lng = Number(pb3d4d[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180
+    ) {
+      return { latitude: lat, longitude: lng };
+    }
+  }
+
+  // Standard @lat,lng or ?q=lat,lng or plain "lat, lng"
+  const pair = text.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+  if (pair) {
+    const lat = Number(pair[1]);
+    const lng = Number(pair[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180 &&
+      Math.abs(lat) > 0.01 &&
+      Math.abs(lng) > 0.01
+    ) {
+      return { latitude: lat, longitude: lng };
+    }
+  }
+
+  return null;
+}
+
+export function resolvePlaceCoordinates(place?: {
+  id?: string;
+  lat?: number | null;
+  lng?: number | null;
+  mapEmbedUrl?: string;
+  mapsQuery?: string;
+} | null): GeoPoint | null {
+  if (!place) return null;
+  const lat = Number(place.lat);
+  const lng = Number(place.lng);
+  if (
+    place.lat != null &&
+    place.lng != null &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    Math.abs(lat) > 0.01 &&
+    Math.abs(lng) > 0.01
+  ) {
+    return { latitude: lat, longitude: lng };
+  }
+
+  const fromEmbed = extractCoordsFromMapInput(place.mapEmbedUrl);
+  if (fromEmbed) return fromEmbed;
+
+  const fromQuery = extractCoordsFromMapInput(place.mapsQuery);
+  if (fromQuery) return fromQuery;
+
+  if (place.id && KNOWN_CELENDIN_COORDS[place.id]) {
+    return KNOWN_CELENDIN_COORDS[place.id];
+  }
+
+  return null;
+}
+
+export async function geocodePlaceByQuery(
+  query: string
+): Promise<GeoPoint | null> {
+  const q = query.trim();
+  if (!q) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}` +
+      `&format=json&limit=1&countrycodes=pe`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'ExploraCelendinApp/1.0 (+https://celendin-explore.onrender.com)',
+      },
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{ lat?: string; lon?: string }>;
+    const first = rows?.[0];
+    if (!first) return null;
+    const lat = Number(first.lat);
+    const lng = Number(first.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return {
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function computeTouristZoneViewport(points: readonly GeoPoint[]): {
+  center: GeoPoint;
+  zoom: number;
+  spanKm: number;
+} {
+  if (!points || points.length === 0) {
+    return { center: CELENDIN_CENTER, zoom: 12, spanKm: 25 };
+  }
+
+  let minLat = points[0].latitude;
+  let maxLat = points[0].latitude;
+  let minLon = points[0].longitude;
+  let maxLon = points[0].longitude;
+
+  for (const pt of points) {
+    if (pt.latitude < minLat) minLat = pt.latitude;
+    if (pt.latitude > maxLat) maxLat = pt.latitude;
+    if (pt.longitude < minLon) minLon = pt.longitude;
+    if (pt.longitude > maxLon) maxLon = pt.longitude;
+  }
+
+  const center: GeoPoint = {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLon + maxLon) / 2,
+  };
+
+  const spanKm = haversineDistanceKm(
+    { latitude: minLat, longitude: minLon },
+    { latitude: maxLat, longitude: maxLon }
+  );
+
+  const zoom = spanKm > 28 ? 11 : spanKm > 12 ? 12 : 13;
+  return { center, zoom, spanKm };
+}
+
+export interface RouteProjectionResult {
+  snappedPoint: GeoPoint;
+  segmentIndex: number;
+  distanceFromRouteKm: number;
+  remainingKm: number;
+  traveledKm: number;
+  progressRatio: number;
+}
+
+export function projectPointOntoRoute(
+  userPos: GeoPoint,
+  routeCoords: readonly [number, number][] | undefined,
+  destination: GeoPoint
+): RouteProjectionResult {
+  if (!routeCoords || routeCoords.length < 2) {
+    const directKm = haversineDistanceKm(userPos, destination);
+    return {
+      snappedPoint: userPos,
+      segmentIndex: 0,
+      distanceFromRouteKm: 0,
+      remainingKm: directKm,
+      traveledKm: 0,
+      progressRatio: 0,
+    };
+  }
+
+  const cosLat = Math.max(0.2, Math.cos(deg2rad(userPos.latitude)));
+  let bestSeg = 0;
+  let bestProj: GeoPoint = {
+    latitude: routeCoords[0][0],
+    longitude: routeCoords[0][1],
+  };
+  let minDistKm = Infinity;
+
+  for (let i = 0; i < routeCoords.length - 1; i++) {
+    const aLat = routeCoords[i][0];
+    const aLng = routeCoords[i][1];
+    const bLat = routeCoords[i + 1][0];
+    const bLng = routeCoords[i + 1][1];
+
+    const abX = (bLng - aLng) * cosLat;
+    const abY = bLat - aLat;
+    const apX = (userPos.longitude - aLng) * cosLat;
+    const apY = userPos.latitude - aLat;
+    const abLenSq = abX * abX + abY * abY;
+
+    const t =
+      abLenSq > 1e-12
+        ? Math.max(0, Math.min(1, (apX * abX + apY * abY) / abLenSq))
+        : 0;
+
+    const proj: GeoPoint = {
+      latitude: aLat + t * (bLat - aLat),
+      longitude: aLng + t * (bLng - aLng),
+    };
+    const dist = haversineDistanceKm(userPos, proj);
+    if (dist < minDistKm) {
+      minDistKm = dist;
+      bestSeg = i;
+      bestProj = proj;
+    }
+  }
+
+  // Si el vehículo se desvió > 2.5 km de la vía guardada, usar distancia directa
+  if (minDistKm > 2.5) {
+    const directKm = haversineDistanceKm(userPos, destination);
+    return {
+      snappedPoint: bestProj,
+      segmentIndex: bestSeg,
+      distanceFromRouteKm: minDistKm,
+      remainingKm: directKm,
+      traveledKm: 0,
+      progressRatio: 0,
+    };
+  }
+
+  let traveledKm = 0;
+  for (let i = 0; i < bestSeg; i++) {
+    traveledKm += haversineDistanceKm(
+      { latitude: routeCoords[i][0], longitude: routeCoords[i][1] },
+      { latitude: routeCoords[i + 1][0], longitude: routeCoords[i + 1][1] }
+    );
+  }
+  traveledKm += haversineDistanceKm(
+    { latitude: routeCoords[bestSeg][0], longitude: routeCoords[bestSeg][1] },
+    bestProj
+  );
+
+  let remainingKm = haversineDistanceKm(bestProj, {
+    latitude: routeCoords[bestSeg + 1][0],
+    longitude: routeCoords[bestSeg + 1][1],
+  });
+  for (let i = bestSeg + 1; i < routeCoords.length - 1; i++) {
+    remainingKm += haversineDistanceKm(
+      { latitude: routeCoords[i][0], longitude: routeCoords[i][1] },
+      { latitude: routeCoords[i + 1][0], longitude: routeCoords[i + 1][1] }
+    );
+  }
+
+  const totalKm = traveledKm + remainingKm;
+  const progressRatio =
+    totalKm > 0.01 ? Math.max(0, Math.min(1, traveledKm / totalKm)) : 0;
+
+  return {
+    snappedPoint: bestProj,
+    segmentIndex: bestSeg,
+    distanceFromRouteKm: minDistKm,
+    remainingKm,
+    traveledKm,
+    progressRatio,
+  };
+}
+
+export function computeRemainingRouteDistanceKm(
+  userPos: GeoPoint,
+  routeCoords: readonly [number, number][] | undefined,
+  destination: GeoPoint
+): number {
+  return projectPointOntoRoute(userPos, routeCoords, destination).remainingKm;
+}
+
+export function estimateRemainingMinutes(
+  remainingKm: number,
+  currentSpeedMps?: number | null,
+  baseDurationSec?: number,
+  baseDistanceMeters?: number
+): number {
+  if (!Number.isFinite(remainingKm) || remainingKm <= 0.05) return 0;
+
+  // Velocidad base de la vía (si viene de OSRM) o 32 km/h promedio en sierra
+  let avgKmh = 32;
+  if (
+    baseDurationSec &&
+    baseDistanceMeters &&
+    baseDurationSec > 0 &&
+    baseDistanceMeters > 200
+  ) {
+    avgKmh = Math.min(65, Math.max(18, (baseDistanceMeters / baseDurationSec) * 3.6));
+  }
+
+  // Si el vehículo está en movimiento real (> 8 km/h), ponderar velocidad actual
+  const speedKmh =
+    currentSpeedMps != null && Number.isFinite(currentSpeedMps) && currentSpeedMps > 2.2
+      ? Math.min(85, currentSpeedMps * 3.6)
+      : null;
+
+  const effectiveKmh = speedKmh ? speedKmh * 0.65 + avgKmh * 0.35 : avgKmh;
+  return Math.max(1, Math.round((remainingKm / effectiveKmh) * 60));
+}
+
+export function formatDurationCompact(minutes: number, isEn: boolean): string {
+  if (minutes <= 0) return isEn ? 'Arrived' : 'Llegaste';
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m > 0 ? `${h} h ${m} min` : `${h} h`;
+}
+
+export function formatArrivalClock(minutes: number): string {
+  const arrival = new Date(Date.now() + Math.max(0, minutes) * 60000);
+  return arrival.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function formatManeuverInstruction(
+  maneuverType: string,
+  modifier: string | undefined,
+  roadName: string | undefined,
+  isEn: boolean
+): string {
+  const roadSuffix = roadName?.trim()
+    ? isEn
+      ? ` onto ${roadName.trim()}`
+      : ` por ${roadName.trim()}`
+    : '';
+
+  if (maneuverType === 'arrive') {
+    return isEn ? 'Arrive at destination' : 'Llegada al destino';
+  }
+  if (maneuverType === 'depart') {
+    return isEn
+      ? `Start driving${roadSuffix}`
+      : `Inicia el recorrido${roadSuffix}`;
+  }
+  if (maneuverType === 'roundabout' || maneuverType === 'rotary') {
+    return isEn
+      ? `Take the roundabout${roadSuffix}`
+      : `Toma la rotonda${roadSuffix}`;
+  }
+
+  const modMapEs: Record<string, string> = {
+    left: 'Gira a la izquierda',
+    'sharp left': 'Gira cerrado a la izquierda',
+    'slight left': 'Mantente a la izquierda',
+    right: 'Gira a la derecha',
+    'sharp right': 'Gira cerrado a la derecha',
+    'slight right': 'Mantente a la derecha',
+    uturn: 'Haz un giro en U',
+    straight: 'Sigue recto',
+  };
+  const modMapEn: Record<string, string> = {
+    left: 'Turn left',
+    'sharp left': 'Sharp left',
+    'slight left': 'Keep left',
+    right: 'Turn right',
+    'sharp right': 'Sharp right',
+    'slight right': 'Keep right',
+    uturn: 'Make a U-turn',
+    straight: 'Continue straight',
+  };
+
+  const base = modifier
+    ? (isEn ? modMapEn[modifier] : modMapEs[modifier]) ||
+      (isEn ? 'Continue' : 'Continúa')
+    : isEn
+    ? 'Continue'
+    : 'Continúa';
+  return `${base}${roadSuffix}`;
+}
+
+export function formatSpokenDistance(km: number, isEn: boolean): string {
+  if (!Number.isFinite(km) || km < 0) return '';
+  const meters = Math.round(km * 1000);
+  if (meters < 1000) {
+    const rounded = Math.max(20, Math.round(meters / 10) * 10);
+    return isEn ? `${rounded} meters` : `${rounded} metros`;
+  }
+  const fixed = km < 10 ? km.toFixed(1) : String(Math.round(km));
+  return isEn ? `${fixed} kilometers` : `${fixed} kilómetros`;
+}
+
+export function cardinalToSpokenWord(cardinal: string, isEn: boolean): string {
+  const mapEs: Record<string, string> = {
+    N: 'el norte',
+    NE: 'el noreste',
+    E: 'el este',
+    SE: 'el sureste',
+    S: 'el sur',
+    SO: 'el suroeste',
+    O: 'el oeste',
+    NO: 'el noroeste',
+  };
+  const mapEn: Record<string, string> = {
+    N: 'north',
+    NE: 'northeast',
+    E: 'east',
+    SE: 'southeast',
+    S: 'south',
+    SW: 'southwest',
+    W: 'west',
+    NW: 'northwest',
+  };
+  return isEn
+    ? mapEn[cardinal] || cardinal
+    : mapEs[cardinal] || cardinal;
+}
+
+export function buildSpokenStartAnnouncement(params: {
+  destinationName: string;
+  distKm: number;
+  etaMins: number;
+  cardinal: string;
+  firstInstruction?: string;
+  hasRoadRoute: boolean;
+  isEn: boolean;
+}): string {
+  const distWord = formatSpokenDistance(params.distKm, params.isEn);
+  const etaWord =
+    params.etaMins <= 1
+      ? params.isEn
+        ? '1 minute'
+        : '1 minuto'
+      : params.isEn
+      ? `${params.etaMins} minutes`
+      : `${params.etaMins} minutos`;
+
+  if (params.isEn) {
+    const lead = `Starting route to ${params.destinationName}. Distance ${distWord}, about ${etaWord}.`;
+    if (params.hasRoadRoute && params.firstInstruction) {
+      return `${lead} ${params.firstInstruction}.`;
+    }
+    return `${lead} Head ${cardinalToSpokenWord(params.cardinal, true)}.`;
+  }
+
+  const lead = `Iniciando ruta hacia ${params.destinationName}. Distancia ${distWord}, aproximadamente ${etaWord}.`;
+  if (params.hasRoadRoute && params.firstInstruction) {
+    return `${lead} ${params.firstInstruction}.`;
+  }
+  return `${lead} Dirígete hacia ${cardinalToSpokenWord(params.cardinal, false)}.`;
+}
+
+export function buildSpokenStepAnnouncement(params: {
+  stepDistKm: number;
+  instruction: string;
+  isEn: boolean;
+}): string {
+  const meters = Math.round(params.stepDistKm * 1000);
+  if (meters <= 45) {
+    return `${params.instruction}.`;
+  }
+  const distWord = formatSpokenDistance(params.stepDistKm, params.isEn);
+  return params.isEn
+    ? `In ${distWord}, ${params.instruction.charAt(0).toLowerCase()}${params.instruction.slice(1)}.`
+    : `En ${distWord}, ${params.instruction.charAt(0).toLowerCase()}${params.instruction.slice(1)}.`;
+}

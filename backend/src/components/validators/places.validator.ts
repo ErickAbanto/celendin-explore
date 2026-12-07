@@ -10,6 +10,45 @@ import { LIMITS } from '../constants/limits';
 import { MESSAGES } from '../constants/messages';
 import { cleanText, slugifyId } from '../utils/helpers';
 
+function sanitizeCoord(
+  value: unknown,
+  min: number,
+  max: number
+): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < min || num > max) return undefined;
+  return Number(num.toFixed(6));
+}
+
+function extractCoordsFromText(
+  raw?: string
+): { lat?: number; lng?: number } {
+  if (!raw || typeof raw !== 'string') return {};
+  const pb2d3d = raw.match(/!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)/);
+  if (pb2d3d) {
+    return {
+      lat: sanitizeCoord(pb2d3d[2], -90, 90),
+      lng: sanitizeCoord(pb2d3d[1], -180, 180),
+    };
+  }
+  const pb3d4d = raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (pb3d4d) {
+    return {
+      lat: sanitizeCoord(pb3d4d[1], -90, 90),
+      lng: sanitizeCoord(pb3d4d[2], -180, 180),
+    };
+  }
+  const pair = raw.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+  if (pair) {
+    return {
+      lat: sanitizeCoord(pair[1], -90, 90),
+      lng: sanitizeCoord(pair[2], -180, 180),
+    };
+  }
+  return {};
+}
+
 export interface FormattedReviewResult {
   rating: number;
   deviceId: string;
@@ -80,6 +119,9 @@ export function validateAndSanitizePlaceCreate(
     160
   );
   const mapEmbedUrl = cleanText(body.mapEmbedUrl, 600);
+  const parsedCoords = extractCoordsFromText(mapEmbedUrl || mapsQuery);
+  const lat = sanitizeCoord(body.lat, -90, 90) ?? parsedCoords.lat;
+  const lng = sanitizeCoord(body.lng, -180, 180) ?? parsedCoords.lng;
 
   return {
     data: {
@@ -119,6 +161,8 @@ export function validateAndSanitizePlaceCreate(
       actividades,
       imagen,
       mapEmbedUrl,
+      lat,
+      lng,
       mapsQuery,
       defaultSaved: false,
       esExperienciaHoy: Boolean(body.esExperienciaHoy),
@@ -144,6 +188,8 @@ export interface PlaceUpdateFields {
   desc?: string;
   imagen?: string;
   mapEmbedUrl?: string;
+  lat?: number;
+  lng?: number;
   mapsQuery?: string;
   esExperienciaHoy?: boolean;
   tips?: PlaceTip;
@@ -201,6 +247,18 @@ export function sanitizePlaceUpdate(
   }
   if (typeof body.mapsQuery === 'string') {
     updates.mapsQuery = body.mapsQuery.trim().slice(0, 160);
+  }
+  const latVal = sanitizeCoord(body.lat, -90, 90);
+  const lngVal = sanitizeCoord(body.lng, -180, 180);
+  if (latVal !== undefined && lngVal !== undefined) {
+    updates.lat = latVal;
+    updates.lng = lngVal;
+  } else if (typeof body.mapEmbedUrl === 'string' && body.mapEmbedUrl.trim()) {
+    const parsed = extractCoordsFromText(body.mapEmbedUrl);
+    if (parsed.lat !== undefined && parsed.lng !== undefined) {
+      updates.lat = parsed.lat;
+      updates.lng = parsed.lng;
+    }
   }
   if (body.esExperienciaHoy !== undefined) {
     updates.esExperienciaHoy =

@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/CELENDI-EXPLORE.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.celendin.explore"
@@ -27,7 +27,13 @@
     },
     "plugins": [
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Explora Celendín utiliza tu ubicación para actualizar el clima local, mostrar lugares cercanos y guiarte en el mapa offline."
+        }
+      ]
     ]
   }
 }

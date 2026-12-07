@@ -31,6 +31,18 @@ export function openGoogleMapsRoute(item?: MapsLocationTarget | null): void {
   );
 }
 
+export function openGoogleMapsArea(
+  latitude: number,
+  longitude: number,
+  zoom = 12
+): void {
+  const latStr = latitude.toFixed(5);
+  const lngStr = longitude.toFixed(5);
+  void Linking.openURL(
+    `https://www.google.com/maps/@${latStr},${lngStr},${zoom}z`
+  );
+}
+
 export async function callPhoneNumber(
   phone: string,
   fallbackTitle: string,

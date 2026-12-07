@@ -85,6 +85,10 @@ export interface WeatherData extends WeatherClassification {
   rainProb: number;
   windspeed: number;
   updatedAt: string;
+  latitude?: number;
+  longitude?: number;
+  locationLabel?: string;
+  usingUserLocation?: boolean;
 }
 
 export type SearchKind = 'place' | 'directory' | 'transport' | 'emergency';
@@ -127,6 +131,8 @@ export interface PlaceFormState {
   desc: string;
   imagen: string;
   mapEmbedUrl: string;
+  lat: string;
+  lng: string;
   mapsQuery: string;
 }
 
@@ -204,3 +210,71 @@ export type LocalizedDirectoryItem = DirectoryItemDTO;
 export type LocalizedEmergency = EmergencyNumberDTO;
 export type LocalizedTransport = TransportAgencyDTO;
 export type AppLanguage = LanguageCode;
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export interface NotificationPreferences {
+  general: boolean;
+  newPlaces: boolean;
+  waterfallsAndNature: boolean;
+  culturalEvents: boolean;
+  directoryUpdates: boolean;
+  travelRecommendations: boolean;
+}
+
+export interface LocationPreferences {
+  nearbyPlaces: boolean;
+  calculateDistances: boolean;
+}
+
+export interface AppSettingsState {
+  themeMode: ThemeMode;
+  notifications: NotificationPreferences;
+  location: LocationPreferences;
+}
+
+export type PlatformPermissionStatus =
+  | 'granted'
+  | 'denied'
+  | 'prompt'
+  | 'system_settings'
+  | 'unavailable';
+
+export type OfflineMapRadiusKm = 15 | 25 | 35;
+
+export interface OfflineMapMetadata {
+  downloaded: boolean;
+  radiusKm: OfflineMapRadiusKm;
+  tileCount: number;
+  totalRequestedTiles: number;
+  downloadedBytes: number;
+  downloadedAt: string;
+  centerLat: number;
+  centerLng: number;
+  zooms: number[];
+}
+
+export interface OfflineMapProgress {
+  completed: number;
+  total: number;
+  bytes: number;
+}
+
+export interface CachedRoadStep {
+  latitude: number;
+  longitude: number;
+  distanceMeters: number;
+  durationSeconds: number;
+  maneuverType: string;
+  maneuverModifier?: string;
+  roadName?: string;
+}
+
+export interface CachedRoadRoute {
+  placeId: string;
+  coordinates: [number, number][];
+  distanceMeters: number;
+  durationSeconds: number;
+  steps: CachedRoadStep[];
+  updatedAt: string;
+}

@@ -1,0 +1,1011 @@
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Directory, File, Paths } from 'expo-file-system';
+import {
+  CELENDIN_CENTER,
+  OFFLINE_RADIUS_PRESETS,
+  computeTilesForRadius,
+  computeTouristZoneViewport,
+  getOsmTileUrl,
+  getTileKey,
+  resolvePlaceCoordinates,
+  type GeoPoint,
+} from '../utils/offlineMapMath';
+import type {
+  CachedRoadRoute,
+  CachedRoadStep,
+  OfflineMapMetadata,
+  OfflineMapProgress,
+  OfflineMapRadiusKm,
+  PlaceDTO,
+} from '../types/models';
+
+const OFFLINE_MAP_META_KEY = '@celendin_explore_offline_map_meta_v1';
+const OFFLINE_ROUTES_KEY = '@celendin_explore_offline_routes_v1';
+const WEB_TILE_CACHE_NAME = 'celendin-offline-map-tiles-v1';
+const MAP_DIR_NAME = 'celendin-offline-map';
+const TILES_DIR_NAME = 'tiles';
+
+export interface OfflinePlacePin {
+  id: string;
+  nombre: string;
+  categoria: string;
+  distanciaCorta: string;
+  latitude: number;
+  longitude: number;
+}
+
+function getNativeMapDir(): Directory {
+  return new Directory(Paths.document, MAP_DIR_NAME);
+}
+
+function getNativeTilesDir(): Directory {
+  return new Directory(getNativeMapDir(), TILES_DIR_NAME);
+}
+
+export function getNativeMapDirectoryUri(): string {
+  return getNativeMapDir().uri;
+}
+
+export async function loadOfflineMapMetadata(): Promise<OfflineMapMetadata | null> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_MAP_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OfflineMapMetadata> | null;
+    if (!parsed || typeof parsed !== 'object' || !parsed.downloaded) {
+      return null;
+    }
+    return {
+      downloaded: Boolean(parsed.downloaded),
+      radiusKm:
+        parsed.radiusKm === 15 ||
+        parsed.radiusKm === 25 ||
+        parsed.radiusKm === 35
+          ? parsed.radiusKm
+          : 25,
+      tileCount: Number(parsed.tileCount) || 0,
+      totalRequestedTiles: Number(parsed.totalRequestedTiles) || 0,
+      downloadedBytes: Number(parsed.downloadedBytes) || 0,
+      downloadedAt:
+        typeof parsed.downloadedAt === 'string'
+          ? parsed.downloadedAt
+          : new Date().toISOString(),
+      centerLat: Number(parsed.centerLat) || CELENDIN_CENTER.latitude,
+      centerLng: Number(parsed.centerLng) || CELENDIN_CENTER.longitude,
+      zooms: Array.isArray(parsed.zooms) ? parsed.zooms : [11, 12, 13, 14],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadCachedRoadRoutes(): Promise<
+  Record<string, CachedRoadRoute>
+> {
+  try {
+    const raw = await AsyncStorage.getItem(OFFLINE_ROUTES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, CachedRoadRoute> | null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+interface OsrmApiStep {
+  distance?: number;
+  duration?: number;
+  name?: string;
+  maneuver?: {
+    type?: string;
+    modifier?: string;
+    location?: [number, number];
+  };
+}
+
+interface OsrmApiResponse {
+  code?: string;
+  routes?: Array<{
+    distance?: number;
+    duration?: number;
+    geometry?: {
+      coordinates?: [number, number][];
+    };
+    legs?: Array<{
+      steps?: OsrmApiStep[];
+    }>;
+  }>;
+}
+
+export async function fetchSingleRoadRoute(
+  origin: GeoPoint,
+  placeId: string,
+  destination: GeoPoint
+): Promise<CachedRoadRoute | null> {
+  const url =
+    `https://router.project-osrm.org/route/v1/driving/` +
+    `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
+    `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}` +
+    `?overview=full&geometries=geojson&steps=true`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as OsrmApiResponse;
+    const route = data?.routes?.[0];
+    const rawCoords = route?.geometry?.coordinates;
+    if (!route || !Array.isArray(rawCoords) || rawCoords.length < 2) {
+      return null;
+    }
+
+    const coordinates: [number, number][] = rawCoords.map(([lng, lat]) => [
+      lat,
+      lng,
+    ]);
+
+    const rawSteps = route.legs?.[0]?.steps || [];
+    const steps: CachedRoadStep[] = rawSteps
+      .filter((s) => Array.isArray(s.maneuver?.location))
+      .map((s) => ({
+        latitude: Number(s.maneuver!.location![1]),
+        longitude: Number(s.maneuver!.location![0]),
+        distanceMeters: Number(s.distance) || 0,
+        durationSeconds: Number(s.duration) || 0,
+        maneuverType: String(s.maneuver?.type || 'turn'),
+        maneuverModifier: s.maneuver?.modifier
+          ? String(s.maneuver.modifier)
+          : undefined,
+        roadName: s.name ? String(s.name) : undefined,
+      }));
+
+    return {
+      placeId,
+      coordinates,
+      distanceMeters: Number(route.distance) || 0,
+      durationSeconds: Number(route.duration) || 0,
+      steps,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCachedRoadRoute(
+  route: CachedRoadRoute
+): Promise<Record<string, CachedRoadRoute>> {
+  const prev = await loadCachedRoadRoutes();
+  const next = { ...prev, [route.placeId]: route };
+  try {
+    await AsyncStorage.setItem(OFFLINE_ROUTES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore quota errors
+  }
+  return next;
+}
+
+export async function fetchAndCacheAllPlaceRoutes(
+  places: PlaceDTO[],
+  origin: GeoPoint = CELENDIN_CENTER
+): Promise<Record<string, CachedRoadRoute>> {
+  const existing = await loadCachedRoadRoutes();
+  const next: Record<string, CachedRoadRoute> = { ...existing };
+
+  for (const place of places) {
+    const dest = resolvePlaceCoordinates(place);
+    if (!dest) continue;
+    const fetched = await fetchSingleRoadRoute(origin, place.id, dest);
+    if (fetched) {
+      next[place.id] = fetched;
+    }
+  }
+
+  try {
+    await AsyncStorage.setItem(OFFLINE_ROUTES_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage write error
+  }
+  return next;
+}
+
+export async function clearOfflineMapStorage(): Promise<void> {
+  try {
+    await AsyncStorage.multiRemove([OFFLINE_MAP_META_KEY, OFFLINE_ROUTES_KEY]);
+  } catch {
+    // Ignore storage removal errors
+  }
+
+  if (Platform.OS === 'web') {
+    if (typeof caches !== 'undefined') {
+      try {
+        await caches.delete(WEB_TILE_CACHE_NAME);
+      } catch {
+        // Ignore cache delete error
+      }
+    }
+    return;
+  }
+
+  try {
+    const mapDir = getNativeMapDir();
+    if (mapDir.exists) {
+      mapDir.delete();
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function downloadOfflineProvinceMap(options: {
+  radiusKm: OfflineMapRadiusKm;
+  places: PlaceDTO[];
+  onProgress?: (progress: OfflineMapProgress) => void;
+  shouldCancel?: () => boolean;
+}): Promise<{
+  ok: boolean;
+  cancelled?: boolean;
+  metadata?: OfflineMapMetadata;
+  error?: string;
+}> {
+  const preset =
+    OFFLINE_RADIUS_PRESETS.find((p) => p.km === options.radiusKm) ||
+    OFFLINE_RADIUS_PRESETS[1];
+
+  const extraPoints: GeoPoint[] = [];
+  for (const place of options.places) {
+    const pt = resolvePlaceCoordinates(place);
+    if (pt) extraPoints.push(pt);
+  }
+
+  const tiles = computeTilesForRadius(
+    CELENDIN_CENTER,
+    preset.km,
+    preset.zooms,
+    extraPoints
+  );
+
+  let completed = 0;
+  let downloadedCount = 0;
+  let totalBytes = 0;
+
+  if (Platform.OS === 'web') {
+    const cache =
+      typeof caches !== 'undefined'
+        ? await caches.open(WEB_TILE_CACHE_NAME)
+        : null;
+
+    const batchSize = 4;
+    for (let i = 0; i < tiles.length; i += batchSize) {
+      if (options.shouldCancel?.()) {
+        return { ok: false, cancelled: true };
+      }
+      const batch = tiles.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (tile) => {
+          const url = getOsmTileUrl(tile);
+          try {
+            const res = await fetch(url, { mode: 'cors' });
+            if (res.ok) {
+              const blob = await res.clone().blob();
+              totalBytes += blob.size || 18000;
+              downloadedCount += 1;
+              if (cache) {
+                await cache.put(url, res);
+              }
+            }
+          } catch {
+            // Skip unreachable tile
+          } finally {
+            completed += 1;
+            options.onProgress?.({
+              completed,
+              total: tiles.length,
+              bytes: totalBytes,
+            });
+          }
+        })
+      );
+    }
+  } else {
+    const mapDir = getNativeMapDir();
+    const tilesDir = getNativeTilesDir();
+    if (!mapDir.exists) {
+      mapDir.create({ intermediates: true, idempotent: true });
+    }
+    if (!tilesDir.exists) {
+      tilesDir.create({ intermediates: true, idempotent: true });
+    }
+
+    const batchSize = 4;
+    for (let i = 0; i < tiles.length; i += batchSize) {
+      if (options.shouldCancel?.()) {
+        return { ok: false, cancelled: true };
+      }
+      const batch = tiles.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (tile) => {
+          const url = getOsmTileUrl(tile);
+          const fileName = `${getTileKey(tile)}.png`;
+          const destFile = new File(tilesDir, fileName);
+          try {
+            const downloaded = await File.downloadFileAsync(url, destFile, {
+              idempotent: true,
+              headers: {
+                'User-Agent':
+                  'ExploraCelendinApp/1.0 (+https://celendin-explore.onrender.com)',
+              },
+            });
+            const size = downloaded.size || 0;
+            if (size > 0) {
+              totalBytes += size;
+              downloadedCount += 1;
+            }
+          } catch {
+            // Skip failed tile
+          } finally {
+            completed += 1;
+            options.onProgress?.({
+              completed,
+              total: tiles.length,
+              bytes: totalBytes,
+            });
+          }
+        })
+      );
+    }
+  }
+
+  if (downloadedCount === 0) {
+    return {
+      ok: false,
+      error:
+        'No se pudieron descargar los cuadrantes del mapa. Verifica tu conexión a internet e inténtalo nuevamente.',
+    };
+  }
+
+  // Descargar y guardar rutas reales por carretera de OpenStreetMap (OSRM) en almacenamiento local
+  if (!options.shouldCancel?.()) {
+    await fetchAndCacheAllPlaceRoutes(options.places, CELENDIN_CENTER);
+  }
+
+  const metadata: OfflineMapMetadata = {
+    downloaded: true,
+    radiusKm: preset.km,
+    tileCount: downloadedCount,
+    totalRequestedTiles: tiles.length,
+    downloadedBytes: totalBytes,
+    downloadedAt: new Date().toISOString(),
+    centerLat: CELENDIN_CENTER.latitude,
+    centerLng: CELENDIN_CENTER.longitude,
+    zooms: [...preset.zooms],
+  };
+
+  await AsyncStorage.setItem(OFFLINE_MAP_META_KEY, JSON.stringify(metadata));
+  return { ok: true, metadata };
+}
+
+export function buildOfflinePlacePins(places: PlaceDTO[]): OfflinePlacePin[] {
+  const pins: OfflinePlacePin[] = [];
+  for (const place of places) {
+    const coords = resolvePlaceCoordinates(place);
+    if (!coords) continue;
+    pins.push({
+      id: place.id,
+      nombre: place.nombre,
+      categoria: place.categoria || 'Destino',
+      distanciaCorta: place.distanciaCorta || 'Celendín',
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+    });
+  }
+  return pins;
+}
+
+export function buildOfflineMapViewerHtml(params: {
+  pins: OfflinePlacePin[];
+  selectedPlaceId: string | null;
+  userLocation: GeoPoint | null;
+  userHeading?: number | null;
+  routeCoordinates?: [number, number][] | null;
+  snappedRoutePoint?: GeoPoint | null;
+  snappedSegmentIndex?: number;
+  nextTurnPoint?: GeoPoint | null;
+  navActive?: boolean;
+  darkMode: boolean;
+  isEn: boolean;
+  preferLocalTiles: boolean;
+  initialZoom?: number;
+}): string {
+  const zoneViewport = computeTouristZoneViewport(params.pins);
+  const payload = JSON.stringify({
+    pins: params.pins,
+    selectedPlaceId: params.selectedPlaceId,
+    userLocation: params.userLocation,
+    userHeading: params.userHeading ?? null,
+    routeCoordinates: params.routeCoordinates ?? null,
+    snappedRoutePoint: params.snappedRoutePoint ?? null,
+    snappedSegmentIndex: params.snappedSegmentIndex ?? 0,
+    nextTurnPoint: params.nextTurnPoint ?? null,
+    navActive: Boolean(params.navActive),
+    center: zoneViewport.center,
+    darkMode: params.darkMode,
+    isEn: params.isEn,
+    preferLocalTiles: params.preferLocalTiles,
+    initialZoom: params.initialZoom || zoneViewport.zoom,
+  });
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: ${params.darkMode ? '#07100D' : '#E7EFEA'};
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #mapWrap { position: relative; width: 100%; height: 100%; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; }
+    .controls {
+      position: absolute; right: 12px; top: 12px;
+      display: flex; flex-direction: column; gap: 8px; z-index: 10;
+    }
+    .ctrlBtn {
+      width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(52,211,153,0.3);
+      background: ${params.darkMode ? 'rgba(15,24,21,0.92)' : 'rgba(255,255,255,0.94)'};
+      color: ${params.darkMode ? '#F9FAFB' : '#0F5C41'};
+      font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.22); cursor: pointer;
+    }
+    .ctrlBtn:active { transform: scale(0.94); }
+    .attribution {
+      position: absolute; left: 10px; bottom: 8px; z-index: 5;
+      background: ${params.darkMode ? 'rgba(5,10,8,0.72)' : 'rgba(255,255,255,0.8)'};
+      color: ${params.darkMode ? '#9CA3AF' : '#4B5563'};
+      font-size: 10px; padding: 3px 7px; border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div id="mapWrap">
+    <canvas id="mapCanvas"></canvas>
+    <div class="controls">
+      <button class="ctrlBtn" id="zoomInBtn" aria-label="Zoom in">+</button>
+      <button class="ctrlBtn" id="zoomOutBtn" aria-label="Zoom out">−</button>
+      <button class="ctrlBtn" id="centerBtn" aria-label="Center">◎</button>
+    </div>
+    <div class="attribution">© OpenStreetMap</div>
+  </div>
+  <script>
+    (function() {
+      var CFG = ${payload};
+      var TILE_SIZE = 256;
+      var canvas = document.getElementById('mapCanvas');
+      var ctx = canvas.getContext('2d');
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      var zoom = CFG.initialZoom || 12;
+      var minZoom = 11;
+      var maxZoom = 15;
+      var centerLat = CFG.center.latitude;
+      var centerLng = CFG.center.longitude;
+      var autoFollow = Boolean(CFG.navActive);
+
+      if (CFG.navActive && CFG.userLocation) {
+        centerLat = CFG.userLocation.latitude;
+        centerLng = CFG.userLocation.longitude;
+        zoom = 14;
+      } else if (CFG.selectedPlaceId) {
+        var found = CFG.pins.find(function(p) { return p.id === CFG.selectedPlaceId; });
+        if (found) {
+          centerLat = found.latitude;
+          centerLng = found.longitude;
+          zoom = 13;
+        }
+      }
+
+      var tileCache = {};
+      var webCachePromise = (typeof caches !== 'undefined') ? caches.open('${WEB_TILE_CACHE_NAME}') : null;
+
+      function lon2x(lon, z) { return ((lon + 180) / 360) * Math.pow(2, z); }
+      function lat2y(lat, z) {
+        var r = lat * Math.PI / 180;
+        return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, z);
+      }
+      function x2lon(x, z) { return (x / Math.pow(2, z)) * 360 - 180; }
+      function y2lat(y, z) {
+        var n = Math.PI - (2 * Math.PI * y) / Math.pow(2, z);
+        return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      }
+      function worldPixel(lat, lng, z) {
+        return { x: lon2x(lng, z) * TILE_SIZE, y: lat2y(lat, z) * TILE_SIZE };
+      }
+
+      function resize() {
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        draw();
+      }
+
+      function loadTile(z, x, y) {
+        var key = z + '_' + x + '_' + y;
+        if (tileCache[key]) return tileCache[key];
+
+        var entry = { status: 'loading', img: null };
+        tileCache[key] = entry;
+
+        var osmUrl = 'https://tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png';
+        var img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = function() {
+          entry.status = 'ready';
+          entry.img = img;
+          draw();
+        };
+        img.onerror = function() {
+          if (CFG.preferLocalTiles && img.src !== osmUrl) {
+            img.src = osmUrl;
+          } else {
+            entry.status = 'error';
+            draw();
+          }
+        };
+
+        if (webCachePromise) {
+          webCachePromise.then(function(cache) {
+            return cache.match(osmUrl);
+          }).then(function(match) {
+            if (match) {
+              return match.blob().then(function(blob) {
+                img.src = URL.createObjectURL(blob);
+              });
+            }
+            img.src = osmUrl;
+          }).catch(function() {
+            img.src = osmUrl;
+          });
+        } else if (CFG.preferLocalTiles) {
+          img.src = './tiles/' + key + '.png';
+        } else {
+          img.src = osmUrl;
+        }
+        return entry;
+      }
+
+      function postSelect(placeId) {
+        var msg = JSON.stringify({ type: 'selectPlace', placeId: placeId });
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(msg);
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage(msg, '*');
+        }
+      }
+
+      window.__updateLiveNavState = function(next) {
+        if (!next) return;
+        if (next.selectedPlaceId !== undefined) CFG.selectedPlaceId = next.selectedPlaceId;
+        if (next.userLocation !== undefined) CFG.userLocation = next.userLocation;
+        if (next.userHeading !== undefined) CFG.userHeading = next.userHeading;
+        if (next.routeCoordinates !== undefined) CFG.routeCoordinates = next.routeCoordinates;
+        if (next.snappedRoutePoint !== undefined) CFG.snappedRoutePoint = next.snappedRoutePoint;
+        if (next.snappedSegmentIndex !== undefined) CFG.snappedSegmentIndex = next.snappedSegmentIndex;
+        if (next.nextTurnPoint !== undefined) CFG.nextTurnPoint = next.nextTurnPoint;
+        if (next.navActive !== undefined) {
+          var wasActive = CFG.navActive;
+          CFG.navActive = Boolean(next.navActive);
+          if (CFG.navActive && !wasActive) {
+            autoFollow = true;
+            if (zoom < 14) zoom = 14;
+          }
+        }
+        if (next.centerOnUser && CFG.userLocation) {
+          autoFollow = true;
+          centerLat = CFG.userLocation.latitude;
+          centerLng = CFG.userLocation.longitude;
+          if (zoom < 14) zoom = 14;
+        } else if (next.centerOnPlaceId) {
+          var p = CFG.pins.find(function(x) { return x.id === next.centerOnPlaceId; });
+          if (p) {
+            autoFollow = false;
+            centerLat = p.latitude;
+            centerLng = p.longitude;
+            if (zoom < 14) zoom = 14;
+          }
+        } else if (CFG.navActive && autoFollow && CFG.userLocation) {
+          centerLat = CFG.userLocation.latitude;
+          centerLng = CFG.userLocation.longitude;
+        }
+        draw();
+      };
+
+      window.addEventListener('message', function(ev) {
+        try {
+          var msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+          if (msg && msg.type === 'liveNavState') {
+            window.__updateLiveNavState(msg.payload);
+          }
+        } catch (e) {}
+      });
+
+      var hitTargets = [];
+
+      function draw() {
+        var w = window.innerWidth;
+        var h = window.innerHeight;
+        ctx.fillStyle = CFG.darkMode ? '#07100D' : '#E7EFEA';
+        ctx.fillRect(0, 0, w, h);
+
+        var tileZ = Math.min(14, Math.max(11, Math.round(zoom)));
+        var scale = Math.pow(2, zoom - tileZ);
+        var centerPx = worldPixel(centerLat, centerLng, tileZ);
+        var halfW = w / 2;
+        var halfH = h / 2;
+
+        var startX = Math.floor((centerPx.x - halfW / scale) / TILE_SIZE);
+        var endX = Math.floor((centerPx.x + halfW / scale) / TILE_SIZE);
+        var startY = Math.floor((centerPx.y - halfH / scale) / TILE_SIZE);
+        var endY = Math.floor((centerPx.y + halfH / scale) / TILE_SIZE);
+        var maxIdx = Math.pow(2, tileZ) - 1;
+
+        for (var tx = startX; tx <= endX; tx++) {
+          for (var ty = startY; ty <= endY; ty++) {
+            if (tx < 0 || ty < 0 || tx > maxIdx || ty > maxIdx) continue;
+            var sx = halfW + (tx * TILE_SIZE - centerPx.x) * scale;
+            var sy = halfH + (ty * TILE_SIZE - centerPx.y) * scale;
+            var sSize = TILE_SIZE * scale;
+
+            var tile = loadTile(tileZ, tx, ty);
+            if (tile.status === 'ready' && tile.img) {
+              ctx.drawImage(tile.img, sx, sy, sSize + 0.5, sSize + 0.5);
+            } else {
+              ctx.strokeStyle = CFG.darkMode ? 'rgba(52,211,153,0.08)' : 'rgba(15,92,65,0.08)';
+              ctx.lineWidth = 1;
+              ctx.strokeRect(sx, sy, sSize, sSize);
+            }
+          }
+        }
+
+        if (CFG.darkMode) {
+          ctx.fillStyle = 'rgba(5, 16, 12, 0.16)';
+          ctx.fillRect(0, 0, w, h);
+        }
+
+        function toScreen(lat, lng) {
+          var p = worldPixel(lat, lng, tileZ);
+          return {
+            x: halfW + (p.x - centerPx.x) * scale,
+            y: halfH + (p.y - centerPx.y) * scale
+          };
+        }
+
+        // Draw cached road polyline (split into traveled vs remaining) or direct GPS guide line
+        var selectedPin = CFG.selectedPlaceId
+          ? CFG.pins.find(function(p) { return p.id === CFG.selectedPlaceId; })
+          : null;
+        if (selectedPin) {
+          if (Array.isArray(CFG.routeCoordinates) && CFG.routeCoordinates.length > 1) {
+            var segIdx = Math.max(0, Math.min(CFG.routeCoordinates.length - 2, CFG.snappedSegmentIndex || 0));
+            var snapPt = CFG.snappedRoutePoint ? toScreen(CFG.snappedRoutePoint.latitude, CFG.snappedRoutePoint.longitude) : null;
+
+            // 1. Tramo ya recorrido en gris/pizarra discreto
+            if (CFG.navActive && snapPt) {
+              ctx.save();
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+              ctx.beginPath();
+              for (var tIdx = 0; tIdx <= segIdx; tIdx++) {
+                var tp = toScreen(CFG.routeCoordinates[tIdx][0], CFG.routeCoordinates[tIdx][1]);
+                if (tIdx === 0) ctx.moveTo(tp.x, tp.y);
+                else ctx.lineTo(tp.x, tp.y);
+              }
+              ctx.lineTo(snapPt.x, snapPt.y);
+              ctx.lineWidth = 5;
+              ctx.strokeStyle = CFG.darkMode ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.45)';
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 2. Tramo restante por delante siguiendo exactamente la carretera/calle
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            if (CFG.navActive && snapPt) {
+              ctx.moveTo(snapPt.x, snapPt.y);
+              for (var fIdx = segIdx + 1; fIdx < CFG.routeCoordinates.length; fIdx++) {
+                var fp = toScreen(CFG.routeCoordinates[fIdx][0], CFG.routeCoordinates[fIdx][1]);
+                ctx.lineTo(fp.x, fp.y);
+              }
+            } else {
+              for (var rIdx = 0; rIdx < CFG.routeCoordinates.length; rIdx++) {
+                var rp = toScreen(CFG.routeCoordinates[rIdx][0], CFG.routeCoordinates[rIdx][1]);
+                if (rIdx === 0) ctx.moveTo(rp.x, rp.y);
+                else ctx.lineTo(rp.x, rp.y);
+              }
+            }
+            ctx.lineWidth = 7.5;
+            ctx.strokeStyle = '#064E3B';
+            ctx.stroke();
+            ctx.lineWidth = 4.2;
+            ctx.strokeStyle = '#34D399';
+            ctx.stroke();
+            ctx.restore();
+
+            // 3. Puntito guía fijo sobre la carretera/ruta donde se encuentra el viajero
+            if (snapPt) {
+              if (CFG.userLocation) {
+                var rawUPt = toScreen(CFG.userLocation.latitude, CFG.userLocation.longitude);
+                if (Math.hypot(rawUPt.x - snapPt.x, rawUPt.y - snapPt.y) > 8) {
+                  ctx.save();
+                  ctx.beginPath();
+                  ctx.setLineDash([3, 3]);
+                  ctx.moveTo(rawUPt.x, rawUPt.y);
+                  ctx.lineTo(snapPt.x, snapPt.y);
+                  ctx.lineWidth = 1.5;
+                  ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+                  ctx.stroke();
+                  ctx.restore();
+                }
+              }
+
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(snapPt.x, snapPt.y, 13, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(251, 191, 36, 0.28)';
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.arc(snapPt.x, snapPt.y, 6.5, 0, Math.PI * 2);
+              ctx.fillStyle = '#FBBF24';
+              ctx.fill();
+              ctx.lineWidth = 2.2;
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // 4. Marcador del próximo giro/intersección en la vía
+            if (CFG.navActive && CFG.nextTurnPoint) {
+              var ntPt = toScreen(CFG.nextTurnPoint.latitude, CFG.nextTurnPoint.longitude);
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(ntPt.x, ntPt.y, 5.5, 0, Math.PI * 2);
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fill();
+              ctx.lineWidth = 2.5;
+              ctx.strokeStyle = '#F5A623';
+              ctx.stroke();
+              ctx.restore();
+            }
+          } else {
+            var origin = CFG.userLocation || { latitude: -6.8659, longitude: -78.1449 };
+            var oPt = toScreen(origin.latitude, origin.longitude);
+            var dPt = toScreen(selectedPin.latitude, selectedPin.longitude);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([8, 6]);
+            ctx.moveTo(oPt.x, oPt.y);
+            ctx.lineTo(dPt.x, dPt.y);
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = '#10B981';
+            ctx.stroke();
+
+            // Puntito guía en el punto de partida actual
+            ctx.beginPath();
+            ctx.setLineDash([]);
+            ctx.arc(oPt.x, oPt.y, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#FBBF24';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Draw place markers
+        hitTargets = [];
+        for (var i = 0; i < CFG.pins.length; i++) {
+          var pin = CFG.pins[i];
+          var pt = toScreen(pin.latitude, pin.longitude);
+          var isSel = CFG.selectedPlaceId === pin.id;
+          var r = isSel ? 11 : 8;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, r + 3, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? 'rgba(245,166,35,0.32)' : 'rgba(16,124,83,0.25)';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = isSel ? '#F5A623' : '#0F5C41';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.stroke();
+
+          ctx.font = (isSel ? '800 12px' : '700 11px') + ' sans-serif';
+          var textW = ctx.measureText(pin.nombre).width;
+          var bx = pt.x - textW / 2 - 6;
+          var by = pt.y + r + 5;
+          ctx.fillStyle = CFG.darkMode ? 'rgba(10,20,16,0.88)' : 'rgba(255,255,255,0.92)';
+          ctx.beginPath();
+          if (ctx.roundRect) {
+            ctx.roundRect(bx, by, textW + 12, 20, 6);
+          } else {
+            ctx.rect(bx, by, textW + 12, 20);
+          }
+          ctx.fill();
+          ctx.strokeStyle = isSel ? '#F5A623' : 'rgba(15,92,65,0.28)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.fillStyle = CFG.darkMode ? '#F9FAFB' : '#111827';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'center';
+          ctx.fillText(pin.nombre, pt.x, by + 10);
+          ctx.restore();
+
+          hitTargets.push({ id: pin.id, x: pt.x, y: pt.y, r: 24 });
+        }
+
+        // Draw live vehicle / user GPS marker
+        if (CFG.userLocation) {
+          var uPt = toScreen(CFG.userLocation.latitude, CFG.userLocation.longitude);
+          ctx.save();
+          ctx.translate(uPt.x, uPt.y);
+
+          ctx.beginPath();
+          ctx.arc(0, 0, CFG.navActive ? 18 : 14, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+          ctx.fill();
+
+          if (CFG.navActive) {
+            var rad = ((CFG.userHeading || 0) * Math.PI) / 180;
+            ctx.rotate(rad);
+            ctx.beginPath();
+            ctx.moveTo(0, -11);
+            ctx.lineTo(8, 8);
+            ctx.lineTo(0, 4);
+            ctx.lineTo(-8, 8);
+            ctx.closePath();
+            ctx.fillStyle = '#0284C7';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, 7, 0, Math.PI * 2);
+            ctx.fillStyle = '#0284C7';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      var dragging = false;
+      var moved = false;
+      var lastX = 0;
+      var lastY = 0;
+
+      function panBy(dx, dy) {
+        var tileZ = Math.min(14, Math.max(11, Math.round(zoom)));
+        var scale = Math.pow(2, zoom - tileZ);
+        var centerPx = worldPixel(centerLat, centerLng, tileZ);
+        var nextX = (centerPx.x - dx / scale) / TILE_SIZE;
+        var nextY = (centerPx.y - dy / scale) / TILE_SIZE;
+        centerLng = x2lon(nextX, tileZ);
+        centerLat = y2lat(nextY, tileZ);
+        draw();
+      }
+
+      canvas.addEventListener('pointerdown', function(e) {
+        dragging = true;
+        moved = false;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener('pointermove', function(e) {
+        if (!dragging) return;
+        var dx = e.clientX - lastX;
+        var dy = e.clientY - lastY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          moved = true;
+          autoFollow = false;
+        }
+        lastX = e.clientX;
+        lastY = e.clientY;
+        panBy(dx, dy);
+      });
+      window.addEventListener('pointerup', function(e) {
+        if (!dragging) return;
+        dragging = false;
+        if (!moved) {
+          var rect = canvas.getBoundingClientRect();
+          var px = e.clientX - rect.left;
+          var py = e.clientY - rect.top;
+          for (var i = hitTargets.length - 1; i >= 0; i--) {
+            var t = hitTargets[i];
+            var dist = Math.hypot(px - t.x, py - t.y);
+            if (dist <= t.r) {
+              CFG.selectedPlaceId = t.id;
+              postSelect(t.id);
+              draw();
+              break;
+            }
+          }
+        }
+      });
+
+      canvas.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        zoom = Math.max(minZoom, Math.min(maxZoom, zoom + (e.deltaY < 0 ? 0.5 : -0.5)));
+        draw();
+      }, { passive: false });
+
+      document.getElementById('zoomInBtn').addEventListener('click', function() {
+        zoom = Math.min(maxZoom, zoom + 1);
+        draw();
+      });
+      document.getElementById('zoomOutBtn').addEventListener('click', function() {
+        zoom = Math.max(minZoom, zoom - 1);
+        draw();
+      });
+      document.getElementById('centerBtn').addEventListener('click', function() {
+        var target = CFG.userLocation || CFG.center;
+        autoFollow = Boolean(CFG.userLocation);
+        centerLat = target.latitude;
+        centerLng = target.longitude;
+        zoom = CFG.userLocation ? 14 : 12;
+        draw();
+      });
+
+      window.addEventListener('resize', resize);
+      resize();
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export async function prepareNativeOfflineMapFile(params: {
+  pins: OfflinePlacePin[];
+  selectedPlaceId: string | null;
+  userLocation: GeoPoint | null;
+  userHeading?: number | null;
+  routeCoordinates?: [number, number][] | null;
+  snappedRoutePoint?: GeoPoint | null;
+  snappedSegmentIndex?: number;
+  nextTurnPoint?: GeoPoint | null;
+  navActive?: boolean;
+  darkMode: boolean;
+  isEn: boolean;
+  preferLocalTiles: boolean;
+}): Promise<string> {
+  const html = buildOfflineMapViewerHtml(params);
+  if (Platform.OS === 'web') {
+    return html;
+  }
+
+  const mapDir = getNativeMapDir();
+  if (!mapDir.exists) {
+    mapDir.create({ intermediates: true, idempotent: true });
+  }
+  const htmlFile = new File(mapDir, 'map.html');
+  htmlFile.create({ intermediates: true, overwrite: true });
+  await htmlFile.write(html);
+  return htmlFile.uri;
+}

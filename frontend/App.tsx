@@ -11,6 +11,7 @@ import { enableFreeze, enableScreens } from 'react-native-screens';
 import TabNavigator from './src/components/navigation/TabNavigator';
 import WelcomeScreen from './src/components/screens/WelcomeScreen';
 import AdminPanelModal from './src/components/screens/AdminPanelModal';
+import OfflineMapModal from './src/components/screens/OfflineMapModal';
 import {
   SavedPlacesProvider,
   useSavedPlaces,
@@ -21,7 +22,7 @@ enableScreens(true);
 enableFreeze(true);
 
 function AppContent() {
-  const { showWelcome, setShowWelcome, darkMode, adminVisible } =
+  const { showWelcome, setShowWelcome, darkMode, adminVisible, offlineMapVisible } =
     useSavedPlaces();
   const C = getColors(darkMode);
   const baseTheme = darkMode ? DarkTheme : DefaultTheme;
@@ -66,6 +67,7 @@ function AppContent() {
         <NavigationContainer theme={navTheme}>
           <TabNavigator />
           {adminVisible ? <AdminPanelModal /> : null}
+          {offlineMapVisible ? <OfflineMapModal /> : null}
         </NavigationContainer>
       )}
     </>

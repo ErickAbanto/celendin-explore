@@ -53,6 +53,7 @@ export default function HomeScreen({ navigation }: Props) {
     openAdminPanel,
     darkMode,
     language,
+    weatherSyncKey,
   } = useSavedPlaces();
 
   const C = getColors(darkMode);
@@ -64,7 +65,10 @@ export default function HomeScreen({ navigation }: Props) {
     null
   );
 
-  const { liveWeather, refreshWeather } = useCelendinWeather();
+  const { liveWeather, refreshWeather } = useCelendinWeather(
+    60000,
+    weatherSyncKey
+  );
   const handleSecretTap = useSecretTap(10, 750, () =>
     openAdminPanel('places')
   );

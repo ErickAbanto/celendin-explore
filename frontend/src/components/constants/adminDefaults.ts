@@ -70,6 +70,8 @@ export const EMPTY_PLACE_FORM: PlaceFormState = {
   desc: '',
   imagen: '',
   mapEmbedUrl: '',
+  lat: '',
+  lng: '',
   mapsQuery: '',
 };
 

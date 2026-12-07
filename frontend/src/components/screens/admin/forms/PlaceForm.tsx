@@ -1,14 +1,30 @@
 import React, {
   useMemo,
+  useState,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PLACE_CATEGORIES } from '../../../constants/adminDefaults';
 import { openGoogleMapsLocation } from '../../../native/externalLinks';
+import {
+  getCurrentUserCoordinates,
+  requestLocationPermission,
+} from '../../../native/platformPermissions';
 import { getGoogleMapsEmbedUrl } from '../../../utils/maps';
+import {
+  extractCoordsFromMapInput,
+  geocodePlaceByQuery,
+} from '../../../utils/offlineMapMath';
 import MapEmbedView from '../../../ui/MapEmbedView';
 import type { PlaceFormState, ThemeColors } from '../../../types/models';
 
@@ -25,8 +41,22 @@ export default function PlaceForm({
   colors,
   renderImagePicker,
 }: PlaceFormProps) {
+  const [locating, setLocating] = useState(false);
+  const [coordHint, setCoordHint] = useState<string | null>(null);
+
+  const parsedLat = Number(form.lat);
+  const parsedLng = Number(form.lng);
+  const hasValidCoords =
+    form.lat.trim() !== '' &&
+    form.lng.trim() !== '' &&
+    Number.isFinite(parsedLat) &&
+    Number.isFinite(parsedLng) &&
+    Math.abs(parsedLat) <= 90 &&
+    Math.abs(parsedLng) <= 180;
+
   const placeMapPreviewUrl = useMemo(() => {
     const hasMapData =
+      hasValidCoords ||
       form.mapEmbedUrl?.trim() ||
       form.mapsQuery?.trim() ||
       form.nombre?.trim() ||
@@ -37,8 +67,96 @@ export default function PlaceForm({
       ubicacion: form.ubicacion || 'Celendín',
       mapEmbedUrl: form.mapEmbedUrl,
       mapsQuery: form.mapsQuery,
+      lat: hasValidCoords ? parsedLat : null,
+      lng: hasValidCoords ? parsedLng : null,
     });
-  }, [form.mapEmbedUrl, form.mapsQuery, form.nombre, form.ubicacion]);
+  }, [
+    hasValidCoords,
+    parsedLat,
+    parsedLng,
+    form.mapEmbedUrl,
+    form.mapsQuery,
+    form.nombre,
+    form.ubicacion,
+  ]);
+
+  const handleMapEmbedChange = (t: string) => {
+    const extracted = extractCoordsFromMapInput(t);
+    setForm((p) => ({
+      ...p,
+      mapEmbedUrl: t,
+      ...(extracted
+        ? {
+            lat: String(Number(extracted.latitude.toFixed(6))),
+            lng: String(Number(extracted.longitude.toFixed(6))),
+          }
+        : {}),
+    }));
+    if (extracted) {
+      setCoordHint('Coordenadas detectadas automáticamente desde el enlace.');
+    }
+  };
+
+  const handleGeocodeQuery = async () => {
+    const query =
+      form.mapsQuery.trim() ||
+      [form.nombre.trim(), form.ubicacion.trim(), 'Celendín, Cajamarca, Perú']
+        .filter(Boolean)
+        .join(', ');
+    if (!query) {
+      setCoordHint('Escribe primero el nombre o la referencia del lugar.');
+      return;
+    }
+    setLocating(true);
+    setCoordHint(null);
+    try {
+      const fromText = extractCoordsFromMapInput(form.mapEmbedUrl || query);
+      const result = fromText || (await geocodePlaceByQuery(query));
+      if (result) {
+        setForm((p) => ({
+          ...p,
+          lat: String(Number(result.latitude.toFixed(6))),
+          lng: String(Number(result.longitude.toFixed(6))),
+        }));
+        setCoordHint(
+          `Punto ubicado: ${result.latitude.toFixed(5)}, ${result.longitude.toFixed(5)}`
+        );
+      } else {
+        setCoordHint(
+          'No se encontró automáticamente; pega un link de Google Maps con coordenadas o usa GPS.'
+        );
+      }
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleUseCurrentGps = async () => {
+    setLocating(true);
+    setCoordHint(null);
+    try {
+      const perm = await requestLocationPermission(false);
+      if (perm.status !== 'granted') {
+        setCoordHint('Activa el permiso de ubicación para capturar tu GPS.');
+        return;
+      }
+      const gps = await getCurrentUserCoordinates(false);
+      if (gps) {
+        setForm((p) => ({
+          ...p,
+          lat: String(Number(gps.latitude.toFixed(6))),
+          lng: String(Number(gps.longitude.toFixed(6))),
+        }));
+        setCoordHint(
+          `GPS capturado: ${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)}`
+        );
+      } else {
+        setCoordHint('No se pudo obtener la ubicación GPS actual.');
+      }
+    } finally {
+      setLocating(false);
+    }
+  };
 
   const inputStyle = [
     styles.textInput,
@@ -345,7 +463,7 @@ export default function PlaceForm({
         placeholder='Pega el link de Google Maps o <iframe src="...">'
         placeholderTextColor={colors.textMuted}
         value={form.mapEmbedUrl}
-        onChangeText={(t) => setForm((p) => ({ ...p, mapEmbedUrl: t }))}
+        onChangeText={handleMapEmbedChange}
         autoCapitalize="none"
         autoCorrect={false}
       />
@@ -364,6 +482,86 @@ export default function PlaceForm({
         value={form.mapsQuery}
         onChangeText={(t) => setForm((p) => ({ ...p, mapsQuery: t }))}
       />
+
+      <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+        Coordenadas para Mapa Offline (Latitud / Longitud)
+      </Text>
+      <View style={styles.threeCols}>
+        <View style={styles.col}>
+          <TextInput
+            style={inputStyle}
+            placeholder="Lat (ej. -6.8659)"
+            placeholderTextColor={colors.textMuted}
+            value={form.lat}
+            onChangeText={(t) => setForm((p) => ({ ...p, lat: t }))}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+        <View style={styles.col}>
+          <TextInput
+            style={inputStyle}
+            placeholder="Lng (ej. -78.1449)"
+            placeholderTextColor={colors.textMuted}
+            value={form.lng}
+            onChangeText={(t) => setForm((p) => ({ ...p, lng: t }))}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+      </View>
+
+      <View style={styles.coordBtnRow}>
+        <Pressable
+          style={[
+            styles.coordActionBtn,
+            { backgroundColor: colors.primarySoft, borderColor: colors.primaryLight },
+          ]}
+          disabled={locating}
+          onPress={() => {
+            void handleGeocodeQuery();
+          }}
+        >
+          {locating ? (
+            <ActivityIndicator size="small" color={colors.primaryLight} />
+          ) : (
+            <Ionicons
+              name="search-outline"
+              size={14}
+              color={colors.primaryLight}
+            />
+          )}
+          <Text style={[styles.coordActionText, { color: colors.primaryLight }]}>
+            Ubicar por nombre
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[
+            styles.coordActionBtn,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+          disabled={locating}
+          onPress={() => {
+            void handleUseCurrentGps();
+          }}
+        >
+          <Ionicons name="locate-outline" size={14} color={colors.primaryLight} />
+          <Text style={[styles.coordActionText, { color: colors.text }]}>
+            Usar mi GPS
+          </Text>
+        </Pressable>
+      </View>
+
+      {hasValidCoords && (
+        <Text style={[styles.coordOkText, { color: colors.primaryLight }]}>
+          ✓ Aparecerá en el Mapa Offline en ({parsedLat.toFixed(5)},{' '}
+          {parsedLng.toFixed(5)})
+        </Text>
+      )}
+      {!!coordHint && !hasValidCoords && (
+        <Text style={[styles.inputHint, { color: colors.textMuted }]}>
+          {coordHint}
+        </Text>
+      )}
 
       {placeMapPreviewUrl ? (
         <View style={styles.mapPreviewSection}>
@@ -461,4 +659,29 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   testMapsLinkText: { fontSize: 11.5, fontWeight: '800' },
+  coordBtnRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  coordActionBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+  },
+  coordActionText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  coordOkText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginTop: 6,
+  },
 });

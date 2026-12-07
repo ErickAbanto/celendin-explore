@@ -79,6 +79,8 @@ export interface CreatePlaceDTO {
   actividades?: string;
   imagen?: string;
   mapEmbedUrl?: string;
+  lat?: number;
+  lng?: number;
   mapsQuery?: string;
   esExperienciaHoy?: boolean;
 }
