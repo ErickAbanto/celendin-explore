@@ -239,12 +239,83 @@ const KNOWN_CELENDIN_COORDS: Record<string, GeoPoint> = {
   'catarata-cornelio': { latitude: -6.79819, longitude: -78.33796 },
 };
 
+const OLC_ALPHABET = '23456789CFGHJMPQRVWX';
+
+function encodePlusCodePrefix(lat: number, lng: number): string {
+  const clampLat = Math.max(-90, Math.min(89.999999, lat)) + 90;
+  const clampLng = ((((lng + 180) % 360) + 360) % 360);
+  const latDeg = Math.floor(clampLat);
+  const lngDeg = Math.floor(clampLng);
+  return (
+    OLC_ALPHABET[Math.floor(latDeg / 20)] +
+    OLC_ALPHABET[Math.floor(lngDeg / 20)] +
+    OLC_ALPHABET[latDeg % 20] +
+    OLC_ALPHABET[lngDeg % 20]
+  );
+}
+
+export function decodePlusCodeToCoords(
+  raw?: string | null,
+  refCenter: GeoPoint = CELENDIN_CENTER
+): GeoPoint | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const match = raw
+    .toUpperCase()
+    .match(/\b([23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4})\b/);
+  if (!match) return null;
+
+  let code = match[1];
+  const plusIdx = code.indexOf('+');
+  let recoveredShort = false;
+  if (plusIdx < 8) {
+    const missing = 8 - plusIdx;
+    const refPrefix = encodePlusCodePrefix(
+      refCenter.latitude,
+      refCenter.longitude
+    );
+    code = refPrefix.slice(0, missing) + code;
+    recoveredShort = true;
+  }
+
+  const clean = code.replace('+', '');
+  if (clean.length < 10) return null;
+
+  let lat = -90;
+  let lng = -180;
+  let res = 20;
+  for (let i = 0; i < 10; i += 2) {
+    const vLat = OLC_ALPHABET.indexOf(clean[i]);
+    const vLng = OLC_ALPHABET.indexOf(clean[i + 1]);
+    if (vLat < 0 || vLng < 0) return null;
+    lat += vLat * res;
+    lng += vLng * res;
+    res /= 20;
+  }
+  lat += res * 10;
+  lng += res * 10;
+
+  if (recoveredShort) {
+    const halfGrid = 0.5;
+    if (lat - refCenter.latitude > halfGrid) lat -= 1;
+    else if (refCenter.latitude - lat > halfGrid) lat += 1;
+    if (lng - refCenter.longitude > halfGrid) lng -= 1;
+    else if (refCenter.longitude - lng > halfGrid) lng += 1;
+  }
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return {
+    latitude: Number(lat.toFixed(6)),
+    longitude: Number(lng.toFixed(6)),
+  };
+}
+
 export function extractCoordsFromMapInput(
   raw?: string | null
 ): GeoPoint | null {
   if (!raw || typeof raw !== 'string') return null;
-  const text = raw.trim();
-  if (!text) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const text = trimmed.replace(/%2C/gi, ',');
 
   // Google Maps embed pb format: !2d<lng>!3d<lat>
   const pb2d3d = text.match(/!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)/);
@@ -276,7 +347,7 @@ export function extractCoordsFromMapInput(
     }
   }
 
-  // Standard @lat,lng or ?q=lat,lng or plain "lat, lng"
+  // Google Maps @lat,lng or ?q=lat,lng or plain "lat, lng"
   const pair = text.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
   if (pair) {
     const lat = Number(pair[1]);
@@ -293,7 +364,8 @@ export function extractCoordsFromMapInput(
     }
   }
 
-  return null;
+  // Google Maps Plus Code (ej. 4R2G+P4H, Cruce Malcat, Celendín)
+  return decodePlusCodeToCoords(text, CELENDIN_CENTER);
 }
 
 export function resolvePlaceCoordinates(place?: {
@@ -330,36 +402,271 @@ export function resolvePlaceCoordinates(place?: {
   return null;
 }
 
+export interface GeocodedPlaceResult extends GeoPoint {
+  shortLoc?: string;
+  fullLoc?: string;
+}
+
+function buildCelendinAddressLabels(address?: {
+  road?: string;
+  suburb?: string;
+  village?: string;
+  hamlet?: string;
+  town?: string;
+  city?: string;
+  county?: string;
+}): { shortLoc: string; fullLoc: string } {
+  const shortPart =
+    address?.road ||
+    address?.suburb ||
+    address?.village ||
+    address?.hamlet ||
+    '';
+  const townPart = address?.town || address?.city || address?.county || 'Celendín';
+  const shortLoc = [shortPart, townPart].filter(Boolean).join(', ') || 'Celendín';
+  const fullLoc = `${shortLoc} · Celendín, Cajamarca`;
+  return { shortLoc, fullLoc };
+}
+
+function normalizeGeoText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const GEO_GENERIC_WORDS = new Set([
+  'celendin',
+  'cajamarca',
+  'peru',
+  'distrito',
+  'provincia',
+  'region',
+  'caserio',
+  'centro',
+  'poblado',
+  'de',
+  'del',
+  'la',
+  'el',
+  'los',
+  'las',
+  'y',
+  'en',
+  'a',
+  'al',
+  'con',
+  'por',
+  'para',
+]);
+
+function extractCorePlaceTokens(query: string): string[] {
+  const firstSegment = query.split(',')[0] || query;
+  const words = normalizeGeoText(firstSegment).split(' ').filter(Boolean);
+  const specific = words.filter(
+    (w) => w.length >= 3 && !GEO_GENERIC_WORDS.has(w)
+  );
+  return specific;
+}
+
+function candidateMatchesPlaceTokens(
+  candidateText: string,
+  tokens: string[]
+): boolean {
+  if (tokens.length === 0) return true;
+  const norm = normalizeGeoText(candidateText);
+  return tokens.some((tok) => norm.includes(tok));
+}
+
+export async function geocodePlaceWithDetails(
+  query: string
+): Promise<GeocodedPlaceResult | null> {
+  const q = query.trim();
+  if (!q) return null;
+
+  const plusCoords = decodePlusCodeToCoords(q, CELENDIN_CENTER);
+  if (plusCoords) {
+    const rev = await reverseGeocodeCoords(
+      plusCoords.latitude,
+      plusCoords.longitude
+    );
+    return {
+      ...plusCoords,
+      ...(rev || { shortLoc: 'Celendín', fullLoc: 'Celendín, Cajamarca' }),
+    };
+  }
+
+  const coreTokens = extractCorePlaceTokens(q);
+  const nominatimHeaders = {
+    'User-Agent': 'AppTurismoCelendin/1.0 (+https://celendin-explore.onrender.com)',
+  };
+
+  const tryNominatim = async (
+    searchQuery: string,
+    boundedCelendin: boolean
+  ): Promise<GeocodedPlaceResult | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const boxParam = boundedCelendin
+        ? '&viewbox=-78.42,-6.58,-77.88,-7.15&bounded=1'
+        : '';
+      const url =
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(searchQuery)}` +
+        `&format=json&addressdetails=1&limit=5&countrycodes=pe${boxParam}`;
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: nominatimHeaders,
+      });
+      if (!res.ok) return null;
+      const rows = (await res.json()) as Array<{
+        lat?: string;
+        lon?: string;
+        class?: string;
+        type?: string;
+        name?: string;
+        display_name?: string;
+        address?: Record<string, string | undefined>;
+      }>;
+      for (const row of rows || []) {
+        // Nunca aceptar centroides administrativos de distrito/provincia si buscamos un lugar específico
+        if (
+          coreTokens.length > 0 &&
+          row.class === 'boundary' &&
+          row.type === 'administrative'
+        ) {
+          continue;
+        }
+        const labelBlob = `${row.name || ''} ${row.display_name || ''}`;
+        if (!candidateMatchesPlaceTokens(labelBlob, coreTokens)) {
+          continue;
+        }
+        const lat = Number(row.lat);
+        const lng = Number(row.lon);
+        if (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          haversineDistanceKm(CELENDIN_CENTER, { latitude: lat, longitude: lng }) <= 60
+        ) {
+          const labels = buildCelendinAddressLabels(row.address);
+          return {
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lng.toFixed(6)),
+            ...labels,
+          };
+        }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // 1) Consulta exacta con contexto de Celendín
+  const exact = await tryNominatim(q, false);
+  if (exact) return exact;
+
+  // 2) Consulta acotada al cuadrante de la provincia de Celendín (tolera nombres rurales)
+  const cleanName = q.replace(/,?\s*celend[ií]n.*$/i, '').trim() || q;
+  const bounded = await tryNominatim(cleanName, true);
+  if (bounded) return bounded;
+
+  // 3) Fallback Photon (OSM fuzzy search centrado en Celendín, validando coincidencia de nombre)
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+      `${cleanName} Celendin`
+    )}&lat=${CELENDIN_CENTER.latitude}&lon=${CELENDIN_CENTER.longitude}&limit=5`;
+    const res = await fetch(photonUrl, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      features?: Array<{
+        geometry?: { coordinates?: [number, number] };
+        properties?: {
+          street?: string;
+          district?: string;
+          city?: string;
+          name?: string;
+          osm_key?: string;
+        };
+      }>;
+    };
+    for (const feat of data?.features || []) {
+      const props = feat?.properties;
+      if (coreTokens.length > 0 && props?.osm_key === 'boundary') {
+        continue;
+      }
+      const labelBlob = `${props?.name || ''} ${props?.street || ''} ${props?.district || ''}`;
+      if (!candidateMatchesPlaceTokens(labelBlob, coreTokens)) {
+        continue;
+      }
+      const coords = feat?.geometry?.coordinates;
+      if (coords && coords.length >= 2) {
+        const lng = Number(coords[0]);
+        const lat = Number(coords[1]);
+        if (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          haversineDistanceKm(CELENDIN_CENTER, { latitude: lat, longitude: lng }) <= 60
+        ) {
+          const labels = buildCelendinAddressLabels({
+            road: props?.street || props?.name,
+            suburb: props?.district,
+            town: props?.city || 'Celendín',
+          });
+          return {
+            latitude: Number(lat.toFixed(6)),
+            longitude: Number(lng.toFixed(6)),
+            ...labels,
+          };
+        }
+      }
+    }
+  } catch {
+    // Ignore Photon errors
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return null;
+}
+
 export async function geocodePlaceByQuery(
   query: string
 ): Promise<GeoPoint | null> {
-  const q = query.trim();
-  if (!q) return null;
+  const res = await geocodePlaceWithDetails(query);
+  return res ? { latitude: res.latitude, longitude: res.longitude } : null;
+}
+
+export async function reverseGeocodeCoords(
+  latitude: number,
+  longitude: number
+): Promise<{ shortLoc: string; fullLoc: string } | null> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 4500);
   try {
     const url =
-      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}` +
-      `&format=json&limit=1&countrycodes=pe`;
+      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}` +
+      `&addressdetails=1&zoom=16`;
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'ExploraCelendinApp/1.0 (+https://celendin-explore.onrender.com)',
+        'User-Agent': 'AppTurismoCelendin/1.0 (+https://celendin-explore.onrender.com)',
       },
     });
     if (!res.ok) return null;
-    const rows = (await res.json()) as Array<{ lat?: string; lon?: string }>;
-    const first = rows?.[0];
-    if (!first) return null;
-    const lat = Number(first.lat);
-    const lng = Number(first.lon);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      return {
-        latitude: Number(lat.toFixed(6)),
-        longitude: Number(lng.toFixed(6)),
-      };
-    }
-    return null;
+    const data = (await res.json()) as {
+      address?: Record<string, string | undefined>;
+    };
+    if (!data?.address) return null;
+    return buildCelendinAddressLabels(data.address);
   } catch {
     return null;
   } finally {
@@ -917,4 +1224,55 @@ export function buildSpokenStepAnnouncement(params: {
   return params.isEn
     ? `In ${distWord}, ${params.instruction.charAt(0).toLowerCase()}${params.instruction.slice(1)}.`
     : `En ${distWord}, ${params.instruction.charAt(0).toLowerCase()}${params.instruction.slice(1)}.`;
+}
+
+export async function fetchElevationMeters(
+  latitude: number,
+  longitude: number
+): Promise<number | null> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+
+  // 1) Open-Meteo Elevation API (rápida, gratuita y sin API Key)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(
+      `https://api.open-meteo.com/v1/elevation?latitude=${latitude.toFixed(5)}&longitude=${longitude.toFixed(5)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as { elevation?: number[] };
+      const elev = data?.elevation?.[0];
+      if (typeof elev === 'number' && Number.isFinite(elev)) {
+        return Math.round(elev);
+      }
+    }
+  } catch {
+    // Intenta fallback
+  }
+
+  // 2) Fallback: Open-Elevation
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const res = await fetch(
+      `https://api.open-elevation.com/api/v1/lookup?locations=${latitude.toFixed(5)},${longitude.toFixed(5)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as {
+        results?: Array<{ elevation?: number }>;
+      };
+      const elev = data?.results?.[0]?.elevation;
+      if (typeof elev === 'number' && Number.isFinite(elev)) {
+        return Math.round(elev);
+      }
+    }
+  } catch {
+    // Ignorar error de red
+  }
+
+  return null;
 }

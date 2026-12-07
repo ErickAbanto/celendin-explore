@@ -8,6 +8,11 @@ const router = Router();
 
 router.get('/', placesController.getPlaces);
 router.post(
+  '/resolve-map-link',
+  requireAdmin,
+  placesController.resolveMapLink
+);
+router.post(
   '/',
   requireAdmin,
   rateLimit('create:place', MESSAGES.PLACE_RATE_LIMIT),

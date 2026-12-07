@@ -48,6 +48,7 @@ import {
   fetchAndCacheCelendinStreets,
   fetchSingleRoadRoute,
   loadOfflineMapMetadata,
+  removeCachedRoadRoute,
   saveCachedRoadRoute,
 } from '../native/offlineMapStorage';
 import {
@@ -927,6 +928,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       return dbError(e);
     }
     deletedPlaceIdsRef.current.add(placeId);
+    void removeCachedRoadRoute(placeId);
     setPlaces((prev) => prev.filter((item) => item.id !== placeId));
     setSavedIds((prev) => {
       if (!prev.includes(placeId)) return prev;

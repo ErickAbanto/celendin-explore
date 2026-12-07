@@ -31,7 +31,9 @@ import { getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace } from '../constants/i18n';
 import { getPlaces } from '../services/api';
+import { getPlaceImageSource, mergeWithCatalog } from '../utils/images';
 import { loadOfflineCache } from '../native/offlineCache';
+import PlaceImage from '../ui/PlaceImage';
 import {
   openGoogleMapsArea,
   openGoogleMapsRoute,
@@ -92,7 +94,7 @@ import type {
 
 const ARRIVAL_THRESHOLD_KM = 0.08; // 80 metros
 const OFFLINE_MAP_PLACES_CACHE_KEY = '@celendin_explore_offline_map_places_v1';
-const RESOLVED_COORDS_CACHE_KEY = '@celendin_explore_resolved_coords_v1';
+const RESOLVED_COORDS_CACHE_KEY = '@celendin_explore_resolved_coords_v2';
 
 function OfflineMapContent() {
   const insets = useSafeAreaInsets();
@@ -123,6 +125,12 @@ function OfflineMapContent() {
 
   useEffect(() => {
     setSyncedPlaces(places);
+    if (places.length > 0) {
+      void AsyncStorage.setItem(
+        OFFLINE_MAP_PLACES_CACHE_KEY,
+        JSON.stringify(places)
+      ).catch(() => {});
+    }
   }, [places]);
 
   useEffect(() => {
@@ -178,39 +186,42 @@ function OfflineMapContent() {
 
   // Estrategia Cache-First con AsyncStorage + API al abrir el Mapa Offline o enfocar pantalla
   const syncOfflinePlacesCacheFirst = useCallback(async () => {
-    // 1. Lectura inmediata desde AsyncStorage para garantizar funcionamiento offline
-    try {
-      const rawLocal = await AsyncStorage.getItem(OFFLINE_MAP_PLACES_CACHE_KEY);
-      if (rawLocal) {
-        const parsed = JSON.parse(rawLocal);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setSyncedPlaces(parsed);
+    // 1. Lectura inmediata desde AsyncStorage solo si el contexto aún está vacío (inicio offline)
+    if (places.length === 0) {
+      try {
+        const rawLocal = await AsyncStorage.getItem(OFFLINE_MAP_PLACES_CACHE_KEY);
+        if (rawLocal) {
+          const parsed = JSON.parse(rawLocal);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setSyncedPlaces(parsed);
+          }
+        } else {
+          const cachedCatalog = await loadOfflineCache();
+          if (cachedCatalog?.places?.length) {
+            setSyncedPlaces(cachedCatalog.places);
+          }
         }
-      } else {
-        const cachedCatalog = await loadOfflineCache();
-        if (cachedCatalog?.places?.length) {
-          setSyncedPlaces(cachedCatalog.places);
-        }
+      } catch {
+        // Ignora error de caché local
       }
-    } catch {
-      // Ignora error de caché local
     }
 
     // 2. Si hay conexión, consulta la API y guarda la lista actualizada en AsyncStorage
     try {
       const remote = await getPlaces();
-      if (Array.isArray(remote) && remote.length > 0) {
-        setSyncedPlaces(remote);
+      if (Array.isArray(remote)) {
+        const normalizedRemote = mergeWithCatalog(remote, []);
+        setSyncedPlaces(normalizedRemote);
         await AsyncStorage.setItem(
           OFFLINE_MAP_PLACES_CACHE_KEY,
-          JSON.stringify(remote)
+          JSON.stringify(normalizedRemote)
         );
       }
       void syncPlaces(true);
     } catch {
-      // Sin internet: conserva la lista leída de AsyncStorage
+      // Sin internet: conserva la lista más reciente en memoria / AsyncStorage
     }
-  }, [syncPlaces]);
+  }, [places.length, syncPlaces]);
 
   useFocusEffect(
     useCallback(() => {
@@ -235,25 +246,34 @@ function OfflineMapContent() {
   const [selectedStyle, setSelectedStyle] = useState<OfflineMapStyleId>(
     offlineMapMeta?.styleId || 'esri_streets'
   );
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(
+    offlineMapTargetPlaceId || null
+  );
 
   // Mismo arreglo filtrado por radio (15 km, 25 km, 35 km) para marcadores y tarjetitas inferiores
+  // Incluye siempre el destino recién creado o seleccionado para que ningún registro de BD se oculte
   const pins = useMemo(() => {
     const allPins = buildOfflinePlacePins(localizedPlaces, resolvedCoordsMap);
     return allPins.filter(
       (pin) =>
         !pin.hasExactCoords ||
+        pin.id === selectedPlaceId ||
+        pin.id === offlineMapTargetPlaceId ||
         haversineDistanceKm(CELENDIN_CENTER, pin) <= selectedRadius
     );
-  }, [localizedPlaces, resolvedCoordsMap, selectedRadius]);
+  }, [
+    localizedPlaces,
+    resolvedCoordsMap,
+    selectedRadius,
+    selectedPlaceId,
+    offlineMapTargetPlaceId,
+  ]);
 
   const zoneViewport = useMemo(
     () => computeTouristZoneViewport(pins),
     [pins]
   );
 
-  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(
-    offlineMapTargetPlaceId || null
-  );
   const [osrmSummary, setOsrmSummary] = useState<{
     placeId: string;
     distanceKm: number;
@@ -388,9 +408,19 @@ function OfflineMapContent() {
     [localizedPlaces, selectedPin]
   );
 
-  const activeRoadRoute = selectedPin ? cachedRoutes[selectedPin.id] : undefined;
+  const rawCachedRoute = selectedPin ? cachedRoutes[selectedPin.id] : undefined;
+  const activeRoadRoute = useMemo(() => {
+    if (!selectedPin || !rawCachedRoute?.coordinates?.length) return undefined;
+    const endCoord =
+      rawCachedRoute.coordinates[rawCachedRoute.coordinates.length - 1];
+    const destMismatchKm = haversineDistanceKm(
+      { latitude: endCoord[0], longitude: endCoord[1] },
+      selectedPin
+    );
+    return destMismatchKm <= 0.25 ? rawCachedRoute : undefined;
+  }, [selectedPin, rawCachedRoute]);
 
-  // Consulta OSRM (overview=false) cuando hay internet para mostrar el tiempo real en carro * 1.25
+  // Consulta OSRM / Valhalla cuando hay internet y actualiza la ruta si el destino cambió o no está en caché
   useEffect(() => {
     if (!selectedPin) {
       setOsrmSummary(null);
@@ -407,10 +437,29 @@ function OfflineMapContent() {
         });
       }
     });
+    if (!activeRoadRoute && selectedPin.hasExactCoords) {
+      void fetchSingleRoadRoute(origin, selectedPin.id, selectedPin, isEn).then(
+        async (fresh) => {
+          if (active && fresh) {
+            const updated = await saveCachedRoadRoute(fresh);
+            if (active) setCachedRoutes(updated);
+          }
+        }
+      );
+    }
     return () => {
       active = false;
     };
-  }, [selectedPin?.id, userCoords?.latitude, userCoords?.longitude]);
+  }, [
+    selectedPin?.id,
+    selectedPin?.latitude,
+    selectedPin?.longitude,
+    selectedPin?.hasExactCoords,
+    activeRoadRoute,
+    userCoords?.latitude,
+    userCoords?.longitude,
+    isEn,
+  ]);
 
   const routeMetrics = useMemo(() => {
     if (!selectedPin) return null;
@@ -1578,6 +1627,17 @@ function OfflineMapContent() {
 
             {selectedPin && routeMetrics ? (
               <View style={styles.routeSummaryRow}>
+                <PlaceImage
+                  source={getPlaceImageSource(selectedPlaceObj)}
+                  style={styles.destThumb}
+                  placeholderStyle={[
+                    styles.destThumb,
+                    styles.destThumbPlaceholder,
+                    { backgroundColor: C.cardAlt, borderColor: C.border },
+                  ]}
+                  iconSize={20}
+                  mutedColor={C.textMuted}
+                />
                 <View style={styles.routeInfoCol}>
                   <Text
                     style={[styles.destTitle, { color: C.text }]}
@@ -1585,9 +1645,24 @@ function OfflineMapContent() {
                   >
                     {selectedPin.nombre}
                   </Text>
-                  <Text style={[styles.destMeta, { color: C.primaryLight }]}>
+                  <Text
+                    style={[styles.destMeta, { color: C.primaryLight }]}
+                    numberOfLines={1}
+                  >
                     {routeMetrics.distLabel} · ~{routeMetrics.etaLongLabel}{' '}
                     {isEn ? 'by car' : 'en carro'}
+                  </Text>
+                  <Text
+                    style={[styles.destDbMeta, { color: C.textSecondary }]}
+                    numberOfLines={1}
+                  >
+                    {[
+                      selectedPin.direccionCorta,
+                      selectedPin.altitudTexto,
+                      selectedPin.precioTexto,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Text>
                 </View>
 
@@ -1966,8 +2041,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   routeInfoCol: { flex: 1, gap: 2 },
+  destThumb: {
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+  },
+  destThumbPlaceholder: {
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   destTitle: { fontSize: 15, fontWeight: '800' },
   destMeta: { fontSize: 12.5, fontWeight: '800' },
+  destDbMeta: { fontSize: 11, fontWeight: '600' },
   originNote: { fontSize: 11.5 },
   startNavBtn: {
     height: 42,

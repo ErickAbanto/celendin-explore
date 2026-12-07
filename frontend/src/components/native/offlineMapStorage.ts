@@ -7,8 +7,12 @@ import {
   computeTilesForRadius,
   computeTouristZoneViewport,
   decodePolyline,
+  estimateRemainingMinutes,
+  fetchElevationMeters,
+  formatDurationCompact,
   getOsmTileUrl,
   getTileKey,
+  haversineDistanceKm,
   resolvePlaceCoordinates,
   selectMostAccessibleOsrmRoute,
   type GeoPoint,
@@ -36,7 +40,13 @@ export interface OfflinePlacePin {
   id: string;
   nombre: string;
   categoria: string;
+  ubicacion: string;
+  direccionCorta: string;
   distanciaCorta: string;
+  altitudTexto: string;
+  precioTexto: string;
+  horario: string;
+  tiempoEstimado: string;
   latitude: number;
   longitude: number;
   hasExactCoords: boolean;
@@ -470,6 +480,55 @@ export async function fetchSingleRoadRoute(
   }
 }
 
+export async function estimatePlaceMetricsFromCelendin(
+  destination: GeoPoint
+): Promise<{
+  distanciaCorta: string;
+  tiempoEstimado: string;
+  altitudTexto?: string;
+}> {
+  const [roadRoute, elevationMeters] = await Promise.all([
+    fetchSingleRoadRoute(CELENDIN_CENTER, '__place_metrics__', destination, false),
+    fetchElevationMeters(destination.latitude, destination.longitude),
+  ]);
+
+  const rawLineKm = haversineDistanceKm(CELENDIN_CENTER, destination);
+  const hasRoad = Boolean(roadRoute && roadRoute.distanceMeters > 50);
+  const routeDistKm = hasRoad
+    ? roadRoute!.distanceMeters / 1000
+    : rawLineKm * 1.45;
+
+  const distanciaCorta =
+    routeDistKm < 0.4
+      ? 'Centro'
+      : routeDistKm < 1
+      ? `${Math.round(routeDistKm * 1000)} m`
+      : `${routeDistKm.toFixed(1)} km`;
+
+  const mins = estimateRemainingMinutes(
+    routeDistKm,
+    null,
+    roadRoute?.durationSeconds,
+    roadRoute?.distanceMeters,
+    hasRoad
+  );
+  const tiempoEstimado =
+    mins <= 0
+      ? '2 min en auto'
+      : `${formatDurationCompact(mins, false)} en auto`;
+
+  const altitudTexto =
+    elevationMeters !== null
+      ? `${elevationMeters.toLocaleString('en-US')} m`
+      : undefined;
+
+  return {
+    distanciaCorta,
+    tiempoEstimado,
+    ...(altitudTexto ? { altitudTexto } : {}),
+  };
+}
+
 export async function saveCachedRoadRoute(
   route: CachedRoadRoute
 ): Promise<Record<string, CachedRoadRoute>> {
@@ -481,6 +540,18 @@ export async function saveCachedRoadRoute(
     // Ignore quota errors
   }
   return next;
+}
+
+export async function removeCachedRoadRoute(placeId: string): Promise<void> {
+  if (!placeId) return;
+  try {
+    const prev = await loadCachedRoadRoutes();
+    if (!(placeId in prev)) return;
+    const { [placeId]: _removed, ...rest } = prev;
+    await AsyncStorage.setItem(OFFLINE_ROUTES_KEY, JSON.stringify(rest));
+  } catch {
+    // Ignore storage cleanup errors
+  }
 }
 
 export async function fetchAndCacheAllPlaceRoutes(
@@ -707,7 +778,13 @@ export function buildOfflinePlacePins(
       id: place.id,
       nombre: place.nombre,
       categoria: place.categoria || 'Destino',
+      ubicacion: place.ubicacion || 'Celendín, Cajamarca',
+      direccionCorta: place.direccionCorta || place.ubicacion || 'Celendín',
       distanciaCorta: place.distanciaCorta || 'Celendín',
+      altitudTexto: place.altitudTexto || '',
+      precioTexto: place.precioTexto || 'Libre',
+      horario: place.horario || '',
+      tiempoEstimado: place.tiempoEstimado || '',
       latitude: coords ? coords.latitude : CELENDIN_CENTER.latitude,
       longitude: coords ? coords.longitude : CELENDIN_CENTER.longitude,
       hasExactCoords: Boolean(coords),

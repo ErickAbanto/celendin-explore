@@ -37,6 +37,10 @@ export function extractIframeSrc(raw?: string | null): string | null {
     return `https://maps.google.com/maps?q=${placeMatch[1]}&z=15&output=embed`;
   }
 
+  if (/^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(candidate)) {
+    return null;
+  }
+
   if (/^https?:\/\//i.test(candidate)) {
     if (
       /google\.[^/]+\/maps/i.test(candidate) &&
@@ -50,31 +54,38 @@ export function extractIframeSrc(raw?: string | null): string | null {
 
   return `https://maps.google.com/maps?q=${encodeURIComponent(
     candidate
-  )}&z=15&output=embed`;
+  )}&hl=es&z=15&output=embed`;
 }
 
-export function getGoogleMapsEmbedUrl(item?: MapItemInput | null): string {
+export function getGoogleMapsEmbedUrl(
+  item?: MapItemInput | null,
+  options?: { preferNameQuery?: boolean }
+): string {
   const customEmbed = extractIframeSrc(item?.mapEmbedUrl);
   if (customEmbed) return customEmbed;
+
   const latNum = Number(item?.lat);
   const lngNum = Number(item?.lng);
-  if (
+  const hasCoords =
     item?.lat !== '' &&
     item?.lat != null &&
     item?.lng !== '' &&
     item?.lng != null &&
     Number.isFinite(latNum) &&
-    Number.isFinite(lngNum)
-  ) {
-    return `https://maps.google.com/maps?q=${latNum},${lngNum}&z=15&output=embed`;
+    Number.isFinite(lngNum);
+
+  if (hasCoords && !options?.preferNameQuery) {
+    return `https://maps.google.com/maps?q=${latNum},${lngNum}&hl=es&z=15&output=embed`;
   }
-  const query = encodeURIComponent(
-    item?.mapsQuery ||
-      `${item?.nombre || 'Celendín'}, ${
-        item?.ubicacion || 'Celendín'
-      }, Cajamarca, Perú`
-  );
-  return `https://maps.google.com/maps?q=${query}&z=15&output=embed`;
+
+  const queryText =
+    item?.mapsQuery?.trim() ||
+    `${item?.nombre || 'Celendín'}, ${
+      item?.ubicacion || 'Celendín'
+    }, Cajamarca, Perú`;
+  return `https://maps.google.com/maps?q=${encodeURIComponent(
+    queryText
+  )}&hl=es&z=15&output=embed`;
 }
 
 export function buildMapIframeHtml(embedSrc: string): string {

@@ -22,10 +22,15 @@ import {
   getCurrentUserCoordinates,
   requestLocationPermission,
 } from '../../../native/platformPermissions';
+import { resolvePlaceMapLink } from '../../../services/api';
+import { estimatePlaceMetricsFromCelendin } from '../../../native/offlineMapStorage';
 import { getGoogleMapsEmbedUrl } from '../../../utils/maps';
 import {
   extractCoordsFromMapInput,
-  geocodePlaceByQuery,
+  geocodePlaceWithDetails,
+  reverseGeocodeCoords,
+  type GeocodedPlaceResult,
+  type GeoPoint,
 } from '../../../utils/offlineMapMath';
 import MapEmbedView from '../../../ui/MapEmbedView';
 import type { PlaceFormState, ThemeColors } from '../../../types/models';
@@ -46,7 +51,72 @@ export default function PlaceForm({
   const [locating, setLocating] = useState(false);
   const [coordHint, setCoordHint] = useState<string | null>(null);
   const initialNombreRef = useRef(form.nombre);
-  const manualCoordsRef = useRef(false);
+  const initialMapsQueryRef = useRef(form.mapsQuery);
+  const manualCoordsRef = useRef(
+    Boolean(form.lat.trim() && form.lng.trim())
+  );
+  const manualMapsQueryRef = useRef(Boolean(form.mapsQuery.trim()));
+  const manualUbicacionRef = useRef(Boolean(form.ubicacion.trim()));
+  const manualDireccionRef = useRef(Boolean(form.direccionCorta.trim()));
+  const isEditingExisting = Boolean(initialNombreRef.current.trim());
+  const manualDistanciaRef = useRef(
+    isEditingExisting && Boolean(form.distanciaCorta.trim())
+  );
+  const manualAltitudRef = useRef(
+    isEditingExisting && Boolean(form.altitudTexto.trim())
+  );
+  const manualTiempoRef = useRef(
+    isEditingExisting && Boolean(form.tiempoEstimado.trim())
+  );
+  const lastMetricsKeyRef = useRef<string | null>(
+    isEditingExisting && form.lat.trim() && form.lng.trim()
+      ? `${Number(form.lat).toFixed(5)},${Number(form.lng).toFixed(5)}`
+      : null
+  );
+
+  const applyResolvedLocationDetails = async (
+    lat: number,
+    lng: number,
+    placeNameHint?: string
+  ) => {
+    const rev = await reverseGeocodeCoords(lat, lng);
+    setForm((p) => {
+      const nextNombre = p.nombre.trim() || placeNameHint || p.nombre;
+      const nextUbicacion = manualUbicacionRef.current
+        ? p.ubicacion
+        : rev?.fullLoc || p.ubicacion || 'Celendín, Cajamarca';
+      const nextDir = manualDireccionRef.current
+        ? p.direccionCorta
+        : rev?.shortLoc || p.direccionCorta || 'Celendín';
+      const nextMapsQuery = manualMapsQueryRef.current
+        ? p.mapsQuery
+        : [nextNombre.trim(), rev?.shortLoc || 'Celendín', 'Cajamarca, Perú']
+            .filter(Boolean)
+            .join(', ');
+      return {
+        ...p,
+        nombre: nextNombre,
+        lat: String(Number(lat.toFixed(6))),
+        lng: String(Number(lng.toFixed(6))),
+        ubicacion: nextUbicacion,
+        direccionCorta: nextDir,
+        mapsQuery: nextMapsQuery,
+      };
+    });
+  };
+
+  // Mantener Referencia de búsqueda en Google Maps sincronizada con el nombre mientras no sea editada manualmente
+  useEffect(() => {
+    const nombreTrim = form.nombre.trim();
+    if (!nombreTrim || manualMapsQueryRef.current) return;
+    const ubTrim = form.ubicacion.trim();
+    const nextQuery = ubTrim
+      ? `${nombreTrim}, ${ubTrim}, Cajamarca, Perú`
+      : `${nombreTrim}, Celendín, Cajamarca, Perú`;
+    setForm((p) =>
+      p.mapsQuery === nextQuery ? p : { ...p, mapsQuery: nextQuery }
+    );
+  }, [form.nombre, form.ubicacion, setForm]);
 
   // Autocompletado automático con debounce de 800 ms al escribir el nombre del lugar
   useEffect(() => {
@@ -61,65 +131,29 @@ export default function PlaceForm({
         setLocating(true);
         setCoordHint('Buscando coordenadas...');
         try {
-          const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&q=${encodeURIComponent(
+          const geo = await geocodePlaceWithDetails(
             `${trimmed}, Celendín, Cajamarca, Perú`
-          )}&limit=1`;
-          const res = await fetch(url, {
-            headers: {
-              'User-Agent': 'AppTurismoCelendin/1.0',
-            },
-          });
-          if (!res.ok || cancelled) return;
-          const rows = (await res.json()) as Array<{
-            lat?: string;
-            lon?: string;
-            display_name?: string;
-            address?: {
-              road?: string;
-              suburb?: string;
-              village?: string;
-              town?: string;
-              city?: string;
-              state?: string;
-            };
-          }>;
-          const first = rows?.[0];
-          if (!cancelled && first && !manualCoordsRef.current) {
-            const latNum = parseFloat(String(first.lat || ''));
-            const lonNum = parseFloat(String(first.lon || ''));
-            if (!Number.isNaN(latNum) && !Number.isNaN(lonNum)) {
-              const addr = first.address || {};
-              const shortLoc = [
-                addr.road || addr.suburb || addr.village,
-                addr.town || addr.city || 'Celendín',
-              ]
-                .filter(Boolean)
-                .join(', ');
-              const fullLoc = shortLoc
-                ? `${shortLoc} · Celendín, Cajamarca`
-                : 'Celendín, Cajamarca';
-
-              setForm((p) => ({
-                ...p,
-                lat: String(Number(latNum.toFixed(6))),
-                lng: String(Number(lonNum.toFixed(6))),
-                ubicacion: p.ubicacion.trim() ? p.ubicacion : fullLoc,
-                direccionCorta: p.direccionCorta.trim()
-                  ? p.direccionCorta
-                  : shortLoc || 'Celendín',
-                mapsQuery: p.mapsQuery.trim()
-                  ? p.mapsQuery
-                  : `${trimmed}, ${shortLoc || 'Celendín'}, Cajamarca, Perú`,
-              }));
-              setCoordHint(
-                `Ubicación y coordenadas encontradas: ${latNum.toFixed(5)}, ${lonNum.toFixed(5)}`
-              );
-              return;
-            }
+          );
+          if (!cancelled && geo && !manualCoordsRef.current) {
+            setForm((p) => ({
+              ...p,
+              lat: String(Number(geo.latitude.toFixed(6))),
+              lng: String(Number(geo.longitude.toFixed(6))),
+              ubicacion: manualUbicacionRef.current
+                ? p.ubicacion
+                : geo.fullLoc || p.ubicacion || 'Celendín, Cajamarca',
+              direccionCorta: manualDireccionRef.current
+                ? p.direccionCorta
+                : geo.shortLoc || p.direccionCorta || 'Celendín',
+            }));
+            setCoordHint(
+              `Ubicación y coordenadas encontradas: ${geo.latitude.toFixed(5)}, ${geo.longitude.toFixed(5)}`
+            );
+            return;
           }
           if (!cancelled) {
             setCoordHint(
-              'Sin coincidencia exacta en mapa; puedes ingresar o ajustar Lat/Lng manualmente.'
+              'No hallado en OSM; puedes ubicarlo en Google Maps abajo y pegar el enlace para llenar las coordenadas.'
             );
           }
         } catch {
@@ -138,6 +172,92 @@ export default function PlaceForm({
     };
   }, [form.nombre, setForm]);
 
+  // Autocompletado automático al escribir en "Referencia de búsqueda en Google Maps"
+  useEffect(() => {
+    const trimmed = form.mapsQuery.trim();
+    if (
+      !manualMapsQueryRef.current ||
+      trimmed.length < 3 ||
+      trimmed === initialMapsQueryRef.current.trim()
+    ) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        setLocating(true);
+        setCoordHint('Buscando lugar en el mapa...');
+        try {
+          const direct = extractCoordsFromMapInput(trimmed);
+          const geo =
+            direct ||
+            (await geocodePlaceWithDetails(
+              /celend[ií]n|cajamarca|per[uú]/i.test(trimmed)
+                ? trimmed
+                : `${trimmed}, Celendín, Cajamarca, Perú`
+            ));
+
+          if (cancelled) return;
+
+          const shortTitle = trimmed.split(',')[0]?.trim() || trimmed;
+          if (geo) {
+            const detailedGeo: GeocodedPlaceResult | null = direct ? null : geo;
+            const rev =
+              direct && !detailedGeo?.fullLoc
+                ? await reverseGeocodeCoords(geo.latitude, geo.longitude)
+                : null;
+            if (cancelled) return;
+            const fullLoc =
+              detailedGeo?.fullLoc ||
+              rev?.fullLoc ||
+              `${shortTitle} · Celendín, Cajamarca`;
+            const shortLoc =
+              detailedGeo?.shortLoc || rev?.shortLoc || 'Celendín';
+
+            setForm((p) => ({
+              ...p,
+              nombre: p.nombre.trim() ? p.nombre : shortTitle,
+              lat: String(Number(geo.latitude.toFixed(6))),
+              lng: String(Number(geo.longitude.toFixed(6))),
+              ubicacion: manualUbicacionRef.current ? p.ubicacion : fullLoc,
+              direccionCorta: manualDireccionRef.current
+                ? p.direccionCorta
+                : shortLoc,
+            }));
+            setCoordHint(
+              `Ubicado automáticamente: ${geo.latitude.toFixed(5)}, ${geo.longitude.toFixed(5)}`
+            );
+          } else {
+            // Aunque OSM no tenga el punto exacto, actualiza nombre/ubicación base y deja que Google Maps abajo muestre la búsqueda
+            setForm((p) => ({
+              ...p,
+              nombre: p.nombre.trim() ? p.nombre : shortTitle,
+              ubicacion: manualUbicacionRef.current
+                ? p.ubicacion
+                : `${shortTitle} · Celendín, Cajamarca`,
+              direccionCorta: manualDireccionRef.current
+                ? p.direccionCorta
+                : 'Celendín',
+            }));
+            setCoordHint(
+              'Buscando en Google Maps abajo; si deseas fijar pin exacto en Offline, pega el enlace de Google Maps.'
+            );
+          }
+        } catch {
+          if (!cancelled) setCoordHint(null);
+        } finally {
+          if (!cancelled) setLocating(false);
+        }
+      })();
+    }, 800);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [form.mapsQuery, setForm]);
+
   const parsedLat = Number(form.lat);
   const parsedLng = Number(form.lng);
   const hasValidCoords =
@@ -148,7 +268,7 @@ export default function PlaceForm({
     Math.abs(parsedLat) <= 90 &&
     Math.abs(parsedLng) <= 180;
 
-  const placeMapPreviewUrl = useMemo(() => {
+  const computedMapPreviewUrl = useMemo(() => {
     const hasMapData =
       hasValidCoords ||
       form.mapEmbedUrl?.trim() ||
@@ -156,14 +276,21 @@ export default function PlaceForm({
       form.nombre?.trim() ||
       form.ubicacion?.trim();
     if (!hasMapData) return null;
-    return getGoogleMapsEmbedUrl({
-      nombre: form.nombre || 'Celendín',
-      ubicacion: form.ubicacion || 'Celendín',
-      mapEmbedUrl: form.mapEmbedUrl,
-      mapsQuery: form.mapsQuery,
-      lat: hasValidCoords ? parsedLat : null,
-      lng: hasValidCoords ? parsedLng : null,
-    });
+    return getGoogleMapsEmbedUrl(
+      {
+        nombre: form.nombre || 'Celendín',
+        ubicacion: form.ubicacion || 'Celendín',
+        mapEmbedUrl: form.mapEmbedUrl,
+        mapsQuery: form.mapsQuery,
+        lat: hasValidCoords ? parsedLat : null,
+        lng: hasValidCoords ? parsedLng : null,
+      },
+      {
+        preferNameQuery:
+          !form.mapEmbedUrl.trim() &&
+          (!manualCoordsRef.current || manualMapsQueryRef.current),
+      }
+    );
   }, [
     hasValidCoords,
     parsedLat,
@@ -174,20 +301,114 @@ export default function PlaceForm({
     form.ubicacion,
   ]);
 
+  const [placeMapPreviewUrl, setPlaceMapPreviewUrl] = useState<string | null>(
+    computedMapPreviewUrl
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPlaceMapPreviewUrl(computedMapPreviewUrl);
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [computedMapPreviewUrl]);
+
+  // Calcular automáticamente Distancia, Altitud y Tiempo estimado (considerando curvas reales de carretera) al obtener coordenadas
+  useEffect(() => {
+    if (!hasValidCoords) return undefined;
+    const coordKey = `${parsedLat.toFixed(5)},${parsedLng.toFixed(5)}`;
+    if (lastMetricsKeyRef.current === coordKey) return undefined;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const metrics = await estimatePlaceMetricsFromCelendin({
+            latitude: parsedLat,
+            longitude: parsedLng,
+          });
+          if (cancelled) return;
+          lastMetricsKeyRef.current = coordKey;
+          setForm((p) => ({
+            ...p,
+            distanciaCorta: manualDistanciaRef.current
+              ? p.distanciaCorta
+              : metrics.distanciaCorta,
+            altitudTexto: manualAltitudRef.current
+              ? p.altitudTexto
+              : metrics.altitudTexto || p.altitudTexto || '2,625 m',
+            tiempoEstimado: manualTiempoRef.current
+              ? p.tiempoEstimado
+              : metrics.tiempoEstimado,
+          }));
+        } catch {
+          // Mantiene valores actuales si falla la consulta
+        }
+      })();
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [hasValidCoords, parsedLat, parsedLng, setForm]);
+
   const handleMapEmbedChange = (t: string) => {
     const extracted = extractCoordsFromMapInput(t);
-    setForm((p) => ({
-      ...p,
-      mapEmbedUrl: t,
-      ...(extracted
-        ? {
-            lat: String(Number(extracted.latitude.toFixed(6))),
-            lng: String(Number(extracted.longitude.toFixed(6))),
-          }
-        : {}),
-    }));
     if (extracted) {
-      setCoordHint('Coordenadas detectadas automáticamente desde el enlace.');
+      manualCoordsRef.current = true;
+      setForm((p) => ({
+        ...p,
+        mapEmbedUrl: t,
+        lat: String(Number(extracted.latitude.toFixed(6))),
+        lng: String(Number(extracted.longitude.toFixed(6))),
+      }));
+      setCoordHint('Coordenadas detectadas desde Google Maps. Completando dirección...');
+      void applyResolvedLocationDetails(
+        extracted.latitude,
+        extracted.longitude
+      );
+      return;
+    }
+
+    setForm((p) => ({ ...p, mapEmbedUrl: t }));
+
+    const trimmed = t.trim();
+    if (
+      /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps|google\.com\/maps)/i.test(
+        trimmed
+      )
+    ) {
+      setLocating(true);
+      setCoordHint('Extrayendo coordenadas desde el enlace de Google Maps...');
+      void resolvePlaceMapLink(trimmed)
+        .then(async (resolved) => {
+          if (
+            typeof resolved.lat === 'number' &&
+            typeof resolved.lng === 'number'
+          ) {
+            manualCoordsRef.current = true;
+            await applyResolvedLocationDetails(
+              resolved.lat,
+              resolved.lng,
+              resolved.placeName
+            );
+            setCoordHint(
+              `Coordenadas obtenidas de Google Maps: ${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`
+            );
+          } else {
+            setCoordHint(
+              'El enlace corto no devolvió coordenadas exactas; copia el enlace desde la barra de Google Maps o usa "Ubicar por nombre".'
+            );
+          }
+        })
+        .catch(() => {
+          setCoordHint(
+            'No se pudo resolver el enlace corto automáticamente; verifica tu sesión o pega el enlace completo con @lat,lng.'
+          );
+        })
+        .finally(() => {
+          setLocating(false);
+        });
     }
   };
 
@@ -205,19 +426,34 @@ export default function PlaceForm({
     setCoordHint(null);
     try {
       const fromText = extractCoordsFromMapInput(form.mapEmbedUrl || query);
-      const result = fromText || (await geocodePlaceByQuery(query));
+      if (fromText) {
+        manualCoordsRef.current = true;
+        await applyResolvedLocationDetails(fromText.latitude, fromText.longitude);
+        setCoordHint(
+          `Punto ubicado: ${fromText.latitude.toFixed(5)}, ${fromText.longitude.toFixed(5)}`
+        );
+        return;
+      }
+      const result = await geocodePlaceWithDetails(query);
       if (result) {
+        manualCoordsRef.current = false;
         setForm((p) => ({
           ...p,
           lat: String(Number(result.latitude.toFixed(6))),
           lng: String(Number(result.longitude.toFixed(6))),
+          ubicacion: manualUbicacionRef.current
+            ? p.ubicacion
+            : result.fullLoc || p.ubicacion || 'Celendín, Cajamarca',
+          direccionCorta: manualDireccionRef.current
+            ? p.direccionCorta
+            : result.shortLoc || p.direccionCorta || 'Celendín',
         }));
         setCoordHint(
           `Punto ubicado: ${result.latitude.toFixed(5)}, ${result.longitude.toFixed(5)}`
         );
       } else {
         setCoordHint(
-          'No se encontró automáticamente; pega un link de Google Maps con coordenadas o usa GPS.'
+          'No se encontró en OSM; toca "Probar en Google Maps", ubica el lugar y pega el enlace aquí.'
         );
       }
     } finally {
@@ -236,11 +472,8 @@ export default function PlaceForm({
       }
       const gps = await getCurrentUserCoordinates(false);
       if (gps) {
-        setForm((p) => ({
-          ...p,
-          lat: String(Number(gps.latitude.toFixed(6))),
-          lng: String(Number(gps.longitude.toFixed(6))),
-        }));
+        manualCoordsRef.current = true;
+        await applyResolvedLocationDetails(gps.latitude, gps.longitude);
         setCoordHint(
           `GPS capturado: ${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)}`
         );
@@ -250,6 +483,14 @@ export default function PlaceForm({
     } finally {
       setLocating(false);
     }
+  };
+
+  const handleMapPreviewCoordsDetected = (coords: GeoPoint) => {
+    manualCoordsRef.current = true;
+    void applyResolvedLocationDetails(coords.latitude, coords.longitude);
+    setCoordHint(
+      `Coordenadas capturadas desde Google Maps: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+    );
   };
 
   const inputStyle = [
@@ -387,7 +628,10 @@ export default function PlaceForm({
         placeholder="Ej. C.P. Jerez, Huasmín · Celendín"
         placeholderTextColor={colors.textMuted}
         value={form.ubicacion}
-        onChangeText={(t) => setForm((p) => ({ ...p, ubicacion: t }))}
+        onChangeText={(t) => {
+          manualUbicacionRef.current = Boolean(t.trim());
+          setForm((p) => ({ ...p, ubicacion: t }));
+        }}
       />
 
       <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
@@ -398,7 +642,10 @@ export default function PlaceForm({
         placeholder="Ej. Huasmín, Celendín"
         placeholderTextColor={colors.textMuted}
         value={form.direccionCorta}
-        onChangeText={(t) => setForm((p) => ({ ...p, direccionCorta: t }))}
+        onChangeText={(t) => {
+          manualDireccionRef.current = Boolean(t.trim());
+          setForm((p) => ({ ...p, direccionCorta: t }));
+        }}
       />
 
       <View style={styles.threeCols}>
@@ -408,10 +655,13 @@ export default function PlaceForm({
           </Text>
           <TextInput
             style={inputStyle}
-            placeholder="Ej. 32 km o Centro"
+            placeholder="Auto desde mapa"
             placeholderTextColor={colors.textMuted}
             value={form.distanciaCorta}
-            onChangeText={(t) => setForm((p) => ({ ...p, distanciaCorta: t }))}
+            onChangeText={(t) => {
+              manualDistanciaRef.current = Boolean(t.trim());
+              setForm((p) => ({ ...p, distanciaCorta: t }));
+            }}
           />
         </View>
         <View style={styles.col}>
@@ -420,10 +670,13 @@ export default function PlaceForm({
           </Text>
           <TextInput
             style={inputStyle}
-            placeholder="Ej. 2,840 m"
+            placeholder="Auto según mapa"
             placeholderTextColor={colors.textMuted}
             value={form.altitudTexto}
-            onChangeText={(t) => setForm((p) => ({ ...p, altitudTexto: t }))}
+            onChangeText={(t) => {
+              manualAltitudRef.current = Boolean(t.trim());
+              setForm((p) => ({ ...p, altitudTexto: t }));
+            }}
           />
         </View>
         <View style={styles.col}>
@@ -489,10 +742,13 @@ export default function PlaceForm({
           </Text>
           <TextInput
             style={inputStyle}
-            placeholder="50 min en auto + 30 min"
+            placeholder="Auto según curvas"
             placeholderTextColor={colors.textMuted}
             value={form.tiempoEstimado}
-            onChangeText={(t) => setForm((p) => ({ ...p, tiempoEstimado: t }))}
+            onChangeText={(t) => {
+              manualTiempoRef.current = Boolean(t.trim());
+              setForm((p) => ({ ...p, tiempoEstimado: t }));
+            }}
           />
         </View>
       </View>
@@ -574,7 +830,14 @@ export default function PlaceForm({
         placeholder="Ej. Catarata El Cornelio, Huasmin, Celendin, Cajamarca"
         placeholderTextColor={colors.textMuted}
         value={form.mapsQuery}
-        onChangeText={(t) => setForm((p) => ({ ...p, mapsQuery: t }))}
+        onChangeText={(t) => {
+          const hasText = Boolean(t.trim());
+          manualMapsQueryRef.current = hasText;
+          if (hasText) {
+            manualCoordsRef.current = false;
+          }
+          setForm((p) => ({ ...p, mapsQuery: t }));
+        }}
       />
 
       <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
@@ -588,8 +851,10 @@ export default function PlaceForm({
           placeholderTextColor={colors.textMuted}
           value={form.lat}
           onChangeText={(t) => {
-            manualCoordsRef.current = true;
-            setForm((p) => ({ ...p, lat: t }));
+            setForm((p) => {
+              manualCoordsRef.current = Boolean(t.trim() || p.lng.trim());
+              return { ...p, lat: t };
+            });
           }}
           keyboardType="numbers-and-punctuation"
         />
@@ -601,8 +866,10 @@ export default function PlaceForm({
           placeholderTextColor={colors.textMuted}
           value={form.lng}
           onChangeText={(t) => {
-            manualCoordsRef.current = true;
-            setForm((p) => ({ ...p, lng: t }));
+            setForm((p) => {
+              manualCoordsRef.current = Boolean(p.lat.trim() || t.trim());
+              return { ...p, lng: t };
+            });
           }}
           keyboardType="numbers-and-punctuation"
         />
@@ -687,7 +954,12 @@ export default function PlaceForm({
               onPress={() =>
                 openGoogleMapsLocation({
                   nombre: form.nombre || 'Celendín',
-                  mapsQuery: form.mapsQuery,
+                  mapsQuery:
+                    form.mapsQuery.trim() ||
+                    `${form.nombre || 'Celendín'}, ${form.ubicacion || 'Celendín'}, Cajamarca, Perú`,
+                  ...(manualCoordsRef.current && hasValidCoords
+                    ? { lat: parsedLat, lng: parsedLng }
+                    : {}),
                 })
               }
             >
@@ -699,7 +971,7 @@ export default function PlaceForm({
               <Text
                 style={[styles.testMapsLinkText, { color: colors.primaryLight }]}
               >
-                Probar en Google Maps
+                Buscar en Google Maps
               </Text>
             </Pressable>
           </View>
@@ -707,6 +979,7 @@ export default function PlaceForm({
             embedSrc={placeMapPreviewUrl}
             colors={colors}
             height={190}
+            onCoordsDetected={handleMapPreviewCoordsDetected}
           />
         </View>
       ) : null}

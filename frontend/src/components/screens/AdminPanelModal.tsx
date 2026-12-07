@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -477,12 +478,19 @@ export default function AdminPanelModal() {
         ? (dirForm.imagen || '').trim()
         : '';
 
+    const reportFormError = (msg: string) => {
+      setFormError(msg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('No se pudo guardar', msg);
+      }
+    };
+
     if (
       activeImageVal &&
       !activeImageVal.startsWith('data:image/') &&
       !IMAGE_URL_REGEX.test(activeImageVal)
     ) {
-      setFormError(
+      reportFormError(
         'El link de la imagen debe empezar con http:// o https://, o sube un archivo desde tu dispositivo.'
       );
       return;
@@ -500,7 +508,7 @@ export default function AdminPanelModal() {
           Math.abs(parsedLat) > 90 ||
           Math.abs(parsedLng) > 180
         ) {
-          setFormError(
+          reportFormError(
             'Latitud y longitud deben ser números válidos (ej. -6.8659, -78.1449).'
           );
           return;
@@ -537,7 +545,7 @@ export default function AdminPanelModal() {
     }
 
     if (!res.ok) {
-      setFormError(res.error || 'Completa los campos obligatorios.');
+      reportFormError(res.error || 'Completa los campos obligatorios.');
       return;
     }
 

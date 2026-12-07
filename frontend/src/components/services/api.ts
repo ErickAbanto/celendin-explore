@@ -56,7 +56,7 @@ export function clearInMemoryCsrfToken(): void {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
-  const timeoutMs = (options.method || 'GET').toUpperCase() === 'GET' ? 45000 : 20000;
+  const timeoutMs = (options.method || 'GET').toUpperCase() === 'GET' ? 45000 : 35000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const method = (options.method || 'GET').toUpperCase();
   const isMutating =
@@ -150,6 +150,19 @@ export const authApi = {
 export const getPlaces = (): Promise<PlaceDTO[]> => request<PlaceDTO[]>('/places');
 export const getDirectory = (): Promise<DirectoryItemDTO[]> =>
   request<DirectoryItemDTO[]>('/directory');
+
+export const resolvePlaceMapLink = (
+  url: string
+): Promise<{
+  resolvedUrl: string;
+  lat?: number;
+  lng?: number;
+  placeName?: string;
+}> =>
+  request('/places/resolve-map-link', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
 
 export const createPlace = (place: CreatePlaceDTO): Promise<PlaceDTO> =>
   request<PlaceDTO>('/places', {

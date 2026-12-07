@@ -6,6 +6,19 @@ import type {
 } from '@shared/types';
 import * as placesService from '../services/places.service';
 
+export async function resolveMapLink(
+  req: Request<Record<string, string>, unknown, { url?: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const result = await placesService.resolveMapLink(req.body?.url || '');
+    res.json(result);
+  } catch (e) {
+    next(e);
+  }
+}
+
 export async function getPlaces(
   _req: Request,
   res: Response,

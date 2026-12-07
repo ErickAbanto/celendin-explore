@@ -13,10 +13,94 @@ import { MESSAGES } from '../constants/messages';
 import { HttpError } from '../utils/httpError';
 import { computeAverageRating, toPlainObject } from '../utils/helpers';
 import {
+  extractCoordsFromText,
   formatReviewInput,
   sanitizePlaceUpdate,
   validateAndSanitizePlaceCreate,
 } from '../validators/places.validator';
+
+export async function resolveMapLink(rawUrl: string): Promise<{
+  resolvedUrl: string;
+  lat?: number;
+  lng?: number;
+  placeName?: string;
+}> {
+  const input = String(rawUrl || '').trim();
+  if (!input) {
+    throw new HttpError(400, 'Enlace de mapa vacío.');
+  }
+
+  const directCoords = extractCoordsFromText(input);
+  let resolvedUrl = input;
+
+  let parsedUrl: URL | null = null;
+  try {
+    parsedUrl = new URL(input);
+  } catch {
+    parsedUrl = null;
+  }
+
+  const allowedHosts = new Set([
+    'maps.app.goo.gl',
+    'goo.gl',
+    'maps.google.com',
+    'www.google.com',
+    'google.com',
+  ]);
+
+  if (
+    parsedUrl &&
+    (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') &&
+    allowedHosts.has(parsedUrl.hostname.toLowerCase()) &&
+    (directCoords.lat === undefined || directCoords.lng === undefined)
+  ) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const response = await fetch(parsedUrl.toString(), {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'AppTurismoCelendin/1.0',
+        },
+      });
+      if (response.url) {
+        resolvedUrl = response.url;
+      }
+      const afterRedirect = extractCoordsFromText(resolvedUrl);
+      if (afterRedirect.lat === undefined || afterRedirect.lng === undefined) {
+        const html = await response.text().catch(() => '');
+        const metaCoords = extractCoordsFromText(html);
+        if (metaCoords.lat !== undefined && metaCoords.lng !== undefined) {
+          return {
+            resolvedUrl,
+            lat: metaCoords.lat,
+            lng: metaCoords.lng,
+          };
+        }
+      }
+    } catch {
+      // Mantiene resolvedUrl original si falla el redirect
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const finalCoords = extractCoordsFromText(resolvedUrl);
+  const placeMatch = resolvedUrl.match(/\/maps\/place\/([^/?#]+)/i);
+  const placeName = placeMatch
+    ? decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim()
+    : undefined;
+
+  return {
+    resolvedUrl,
+    ...(finalCoords.lat !== undefined && finalCoords.lng !== undefined
+      ? { lat: finalCoords.lat, lng: finalCoords.lng }
+      : {}),
+    ...(placeName ? { placeName } : {}),
+  };
+}
 
 export async function listPlaces(): Promise<PlaceDTO[]> {
   const list = await placesRepo.findAllPlaces();
