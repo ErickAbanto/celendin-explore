@@ -55,7 +55,6 @@ import {
   buildSpokenStartAnnouncement,
   buildSpokenStepAnnouncement,
   computeBearingDegrees,
-  computeRemainingRouteDistanceKm,
   computeTouristZoneViewport,
   estimateRemainingMinutes,
   fetchOsrmCarRouteSummary,
@@ -65,8 +64,10 @@ import {
   formatDurationLong,
   formatManeuverInstruction,
   formatSpokenDistance,
+  geocodePlaceByQuery,
   haversineDistanceKm,
   projectPointOntoRoute,
+  resolvePlaceCoordinates,
   type GeoPoint,
 } from '../utils/offlineMapMath';
 import {
@@ -78,6 +79,7 @@ import type { CachedRoadRoute, OfflineMapRadiusKm } from '../types/models';
 
 const ARRIVAL_THRESHOLD_KM = 0.08; // 80 metros
 const OFFLINE_MAP_PLACES_CACHE_KEY = '@celendin_explore_offline_map_places_v1';
+const RESOLVED_COORDS_CACHE_KEY = '@celendin_explore_resolved_coords_v1';
 
 function OfflineMapContent() {
   const insets = useSafeAreaInsets();
@@ -102,12 +104,64 @@ function OfflineMapContent() {
   const C = getColors(darkMode);
   const isEn = language === 'en';
   const [syncedPlaces, setSyncedPlaces] = useState(places);
+  const [resolvedCoordsMap, setResolvedCoordsMap] = useState<
+    Record<string, GeoPoint>
+  >({});
 
   useEffect(() => {
-    if (places.length > 0) {
-      setSyncedPlaces(places);
-    }
+    setSyncedPlaces(places);
   }, [places]);
+
+  useEffect(() => {
+    void AsyncStorage.getItem(RESOLVED_COORDS_CACHE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as Record<string, GeoPoint> | null;
+        if (parsed && typeof parsed === 'object') {
+          setResolvedCoordsMap(parsed);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Geocodifica automáticamente en segundo plano lugares de MongoDB que aún no tengan lat/lng guardados
+  useEffect(() => {
+    let active = true;
+    const missing = syncedPlaces.filter(
+      (p) => !resolvePlaceCoordinates(p) && !resolvedCoordsMap[p.id]
+    );
+    if (missing.length === 0) return undefined;
+
+    void (async () => {
+      const additions: Record<string, GeoPoint> = {};
+      for (const p of missing) {
+        if (!active) return;
+        const query =
+          p.mapsQuery?.trim() ||
+          [p.nombre, p.ubicacion, 'Celendín, Cajamarca, Perú']
+            .filter(Boolean)
+            .join(', ');
+        const pt = await geocodePlaceByQuery(query);
+        if (pt) {
+          additions[p.id] = pt;
+        }
+      }
+      if (active && Object.keys(additions).length > 0) {
+        setResolvedCoordsMap((prev) => {
+          const next = { ...prev, ...additions };
+          void AsyncStorage.setItem(
+            RESOLVED_COORDS_CACHE_KEY,
+            JSON.stringify(next)
+          ).catch(() => {});
+          return next;
+        });
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [syncedPlaces, resolvedCoordsMap]);
 
   // Estrategia Cache-First con AsyncStorage + API al abrir el Mapa Offline o enfocar pantalla
   const syncOfflinePlacesCacheFirst = useCallback(async () => {
@@ -168,11 +222,13 @@ function OfflineMapContent() {
 
   // Mismo arreglo filtrado por radio (15 km, 25 km, 35 km) para marcadores y tarjetitas inferiores
   const pins = useMemo(() => {
-    const allPins = buildOfflinePlacePins(localizedPlaces);
+    const allPins = buildOfflinePlacePins(localizedPlaces, resolvedCoordsMap);
     return allPins.filter(
-      (pin) => haversineDistanceKm(CELENDIN_CENTER, pin) <= selectedRadius
+      (pin) =>
+        !pin.hasExactCoords ||
+        haversineDistanceKm(CELENDIN_CENTER, pin) <= selectedRadius
     );
-  }, [localizedPlaces, selectedRadius]);
+  }, [localizedPlaces, resolvedCoordsMap, selectedRadius]);
 
   const zoneViewport = useMemo(
     () => computeTouristZoneViewport(pins),

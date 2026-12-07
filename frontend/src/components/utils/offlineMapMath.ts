@@ -10,8 +10,8 @@ export interface TileCoord {
 }
 
 export const CELENDIN_CENTER: GeoPoint = {
-  latitude: -6.8659,
-  longitude: -78.1449,
+  latitude: -6.86543,
+  longitude: -78.14547,
 };
 
 export interface OfflineRadiusPreset {
@@ -180,12 +180,12 @@ export function getTileKey(tile: TileCoord): string {
 }
 
 const KNOWN_CELENDIN_COORDS: Record<string, GeoPoint> = {
-  'plaza-armas': { latitude: -6.8659, longitude: -78.1449 },
-  'casa-sombrero': { latitude: -6.8648, longitude: -78.1462 },
-  'mirador-san-isidro': { latitude: -6.8669, longitude: -78.1525 },
+  'plaza-armas': { latitude: -6.86543, longitude: -78.14547 },
+  'casa-sombrero': { latitude: -6.86485, longitude: -78.14625 },
+  'mirador-san-isidro': { latitude: -6.86556, longitude: -78.15019 },
   'cerro-jelij': { latitude: -6.8685, longitude: -78.1045 },
-  'banos-llanguat': { latitude: -6.8095, longitude: -78.1982 },
-  'catarata-cornelio': { latitude: -6.8375, longitude: -78.2585 },
+  'banos-llanguat': { latitude: -6.77287, longitude: -78.19429 },
+  'catarata-cornelio': { latitude: -6.79819, longitude: -78.33796 },
 };
 
 export function extractCoordsFromMapInput(
@@ -532,6 +532,67 @@ export function formatDurationLong(minutes: number, isEn: boolean): string {
   return isEn ? `${hWord} and ${mWord}` : `${hWord} y ${mWord}`;
 }
 
+export interface OsrmRouteCandidate {
+  distance?: number;
+  duration?: number;
+  geometry?: {
+    coordinates?: [number, number][];
+  };
+  legs?: Array<{
+    steps?: Array<{
+      distance?: number;
+      duration?: number;
+      name?: string;
+      maneuver?: {
+        type?: string;
+        modifier?: string;
+        location?: [number, number];
+      };
+    }>;
+  }>;
+}
+
+/**
+ * Selecciona la ruta más accesible y transitable (priorizando vías asfaltadas/principales
+ * con mejor velocidad promedio y menos desvíos por trocha, respetando el sentido único
+ * de las calles en Celendín).
+ */
+export function selectMostAccessibleOsrmRoute<T extends OsrmRouteCandidate>(
+  routes: readonly T[]
+): T | null {
+  if (!Array.isArray(routes) || routes.length === 0) return null;
+  if (routes.length === 1) return routes[0];
+
+  let best = routes[0];
+  let bestScore = -Infinity;
+
+  for (const r of routes) {
+    const dist = Number(r.distance) || 0;
+    const dur = Math.max(1, Number(r.duration) || 1);
+    const avgKmh = (dist / dur) * 3.6;
+    const steps = r.legs?.[0]?.steps || [];
+    const namedDist = steps.reduce(
+      (acc: number, s: { name?: string; distance?: number }) => {
+        const n = (s.name || '').trim();
+        return n ? acc + (Number(s.distance) || 0) : acc;
+      },
+      0
+    );
+    const namedRatio = dist > 0 ? namedDist / dist : 0;
+    const turnPenalty = steps.length * 0.45;
+    const durationPenalty = (dur / 60) * 0.6;
+
+    // Mayor puntaje = vía más rápida/asfaltada, con nombre de calle/carretera y menos giros en trocha
+    const score = avgKmh * 1.4 + namedRatio * 20 - turnPenalty - durationPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      best = r;
+    }
+  }
+
+  return best;
+}
+
 export async function fetchOsrmCarRouteSummary(
   origin: GeoPoint,
   destination: GeoPoint
@@ -539,16 +600,17 @@ export async function fetchOsrmCarRouteSummary(
   const url =
     `https://router.project-osrm.org/route/v1/driving/` +
     `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
-    `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}?overview=false`;
+    `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}` +
+    `?overview=false&steps=true&alternatives=true&continue_straight=true`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(url, { signal: controller.signal });
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      routes?: Array<{ distance?: number; duration?: number }>;
+      routes?: OsrmRouteCandidate[];
     };
-    const r = data?.routes?.[0];
+    const r = selectMostAccessibleOsrmRoute(data?.routes || []);
     if (!r || typeof r.distance !== 'number' || typeof r.duration !== 'number') {
       return null;
     }

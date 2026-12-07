@@ -9,7 +9,9 @@ import {
   getOsmTileUrl,
   getTileKey,
   resolvePlaceCoordinates,
+  selectMostAccessibleOsrmRoute,
   type GeoPoint,
+  type OsrmRouteCandidate,
 } from '../utils/offlineMapMath';
 import type {
   CachedRoadRoute,
@@ -33,6 +35,7 @@ export interface OfflinePlacePin {
   distanciaCorta: string;
   latitude: number;
   longitude: number;
+  hasExactCoords: boolean;
 }
 
 function getNativeMapDir(): Directory {
@@ -105,16 +108,7 @@ interface OsrmApiStep {
 
 interface OsrmApiResponse {
   code?: string;
-  routes?: Array<{
-    distance?: number;
-    duration?: number;
-    geometry?: {
-      coordinates?: [number, number][];
-    };
-    legs?: Array<{
-      steps?: OsrmApiStep[];
-    }>;
-  }>;
+  routes?: OsrmRouteCandidate[];
 }
 
 export async function fetchSingleRoadRoute(
@@ -126,7 +120,7 @@ export async function fetchSingleRoadRoute(
     `https://router.project-osrm.org/route/v1/driving/` +
     `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
     `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}` +
-    `?overview=full&geometries=geojson&steps=true`;
+    `?overview=full&geometries=geojson&steps=true&alternatives=true&continue_straight=true`;
 
   try {
     const controller = new AbortController();
@@ -136,7 +130,7 @@ export async function fetchSingleRoadRoute(
     if (!res.ok) return null;
 
     const data = (await res.json()) as OsrmApiResponse;
-    const route = data?.routes?.[0];
+    const route = selectMostAccessibleOsrmRoute(data?.routes || []);
     const rawCoords = route?.geometry?.coordinates;
     if (!route || !Array.isArray(rawCoords) || rawCoords.length < 2) {
       return null;
@@ -388,18 +382,24 @@ export async function downloadOfflineProvinceMap(options: {
   return { ok: true, metadata };
 }
 
-export function buildOfflinePlacePins(places: PlaceDTO[]): OfflinePlacePin[] {
+export function buildOfflinePlacePins(
+  places: PlaceDTO[],
+  resolvedCoordsMap?: Record<string, GeoPoint>
+): OfflinePlacePin[] {
   const pins: OfflinePlacePin[] = [];
   for (const place of places) {
-    const coords = resolvePlaceCoordinates(place);
-    if (!coords) continue;
+    const coords =
+      resolvePlaceCoordinates(place) ||
+      (place.id ? resolvedCoordsMap?.[place.id] : undefined) ||
+      null;
     pins.push({
       id: place.id,
       nombre: place.nombre,
       categoria: place.categoria || 'Destino',
       distanciaCorta: place.distanciaCorta || 'Celendín',
-      latitude: coords.latitude,
-      longitude: coords.longitude,
+      latitude: coords ? coords.latitude : CELENDIN_CENTER.latitude,
+      longitude: coords ? coords.longitude : CELENDIN_CENTER.longitude,
+      hasExactCoords: Boolean(coords),
     });
   }
   return pins;
