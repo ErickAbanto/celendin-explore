@@ -1,9 +1,43 @@
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import type { PlatformPermissionStatus } from '../types/models';
 
 const ANDROID_POST_NOTIFICATIONS =
   'android.permission.POST_NOTIFICATIONS' as const;
+const DEFAULT_NOTIFICATION_CHANNEL_ID = 'celendin_general';
+
+if (Platform.OS !== 'web') {
+  try {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+  } catch {
+    // Ignorar en entornos sin módulo nativo (ej. Expo Go / Web)
+  }
+}
+
+export async function ensureAndroidNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  try {
+    await Notifications.setNotificationChannelAsync(
+      DEFAULT_NOTIFICATION_CHANNEL_ID,
+      {
+        name: 'Explora Celendín',
+        importance: Notifications.AndroidImportance.DEFAULT,
+        vibrationPattern: [0, 200, 150, 200],
+        lightColor: '#0F5C41',
+      }
+    );
+  } catch {
+    // Ignorar si no está disponible
+  }
+}
 
 export interface UserCoordinatesResult {
   latitude: number;
@@ -175,24 +209,6 @@ export async function getCurrentUserCoordinates(
 }
 
 export async function checkNotificationPermission(): Promise<PlatformPermissionStatus> {
-  if (Platform.OS === 'android') {
-    const apiLevel =
-      typeof Platform.Version === 'number'
-        ? Platform.Version
-        : Number(Platform.Version) || 0;
-    if (apiLevel < 33) {
-      return 'system_settings';
-    }
-    try {
-      const granted = await PermissionsAndroid.check(
-        ANDROID_POST_NOTIFICATIONS as never
-      );
-      return granted ? 'granted' : 'denied';
-    } catch {
-      return 'system_settings';
-    }
-  }
-
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     if (!('Notification' in window)) {
       return 'unavailable';
@@ -202,11 +218,36 @@ export async function checkNotificationPermission(): Promise<PlatformPermissionS
     return 'prompt';
   }
 
-  if (Platform.OS === 'ios') {
+  try {
+    await ensureAndroidNotificationChannel();
+    const res = await Notifications.getPermissionsAsync();
+    if (res.granted || res.status === Notifications.PermissionStatus.GRANTED) {
+      return 'granted';
+    }
+    if (res.status === Notifications.PermissionStatus.DENIED) {
+      return res.canAskAgain ? 'prompt' : 'denied';
+    }
+    return 'prompt';
+  } catch {
+    if (Platform.OS === 'android') {
+      const apiLevel =
+        typeof Platform.Version === 'number'
+          ? Platform.Version
+          : Number(Platform.Version) || 0;
+      if (apiLevel < 33) {
+        return 'granted';
+      }
+      try {
+        const granted = await PermissionsAndroid.check(
+          ANDROID_POST_NOTIFICATIONS as never
+        );
+        return granted ? 'granted' : 'prompt';
+      } catch {
+        return 'system_settings';
+      }
+    }
     return 'system_settings';
   }
-
-  return 'unavailable';
 }
 
 export async function requestNotificationPermission(
@@ -215,52 +256,6 @@ export async function requestNotificationPermission(
   status: PlatformPermissionStatus;
   needsSystemSettings: boolean;
 }> {
-  if (Platform.OS === 'android') {
-    const apiLevel =
-      typeof Platform.Version === 'number'
-        ? Platform.Version
-        : Number(Platform.Version) || 0;
-    if (apiLevel < 33) {
-      await openSystemPermissionSettings();
-      return { status: 'system_settings', needsSystemSettings: true };
-    }
-    try {
-      const alreadyGranted = await PermissionsAndroid.check(
-        ANDROID_POST_NOTIFICATIONS as never
-      );
-      if (alreadyGranted) {
-        await openSystemPermissionSettings();
-        return { status: 'granted', needsSystemSettings: false };
-      }
-
-      const result = await PermissionsAndroid.request(
-        ANDROID_POST_NOTIFICATIONS as never,
-        {
-          title: isEn
-            ? 'Notification Permission'
-            : 'Permiso de notificaciones',
-          message: isEn
-            ? 'Receive alerts about new tourist places, cultural events and travel tips in Celendín.'
-            : 'Recibe avisos sobre nuevos lugares turísticos, eventos culturales y recomendaciones en Celendín.',
-          buttonPositive: isEn ? 'Allow' : 'Permitir',
-          buttonNegative: isEn ? 'Deny' : 'No permitir',
-        }
-      );
-
-      if (result === PermissionsAndroid.RESULTS.GRANTED) {
-        return { status: 'granted', needsSystemSettings: false };
-      }
-      return {
-        status: 'denied',
-        needsSystemSettings:
-          result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
-      };
-    } catch {
-      await openSystemPermissionSettings();
-      return { status: 'system_settings', needsSystemSettings: true };
-    }
-  }
-
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     if (!('Notification' in window)) {
       return { status: 'unavailable', needsSystemSettings: false };
@@ -279,12 +274,95 @@ export async function requestNotificationPermission(
     }
   }
 
-  if (Platform.OS === 'ios') {
-    await openSystemPermissionSettings();
+  try {
+    await ensureAndroidNotificationChannel();
+    const current = await Notifications.getPermissionsAsync();
+    if (
+      current.granted ||
+      current.status === Notifications.PermissionStatus.GRANTED
+    ) {
+      return { status: 'granted', needsSystemSettings: false };
+    }
+
+    if (
+      !current.canAskAgain &&
+      current.status === Notifications.PermissionStatus.DENIED
+    ) {
+      return { status: 'denied', needsSystemSettings: true };
+    }
+
+    const res = await Notifications.requestPermissionsAsync();
+    if (
+      res.granted ||
+      res.status === Notifications.PermissionStatus.GRANTED
+    ) {
+      return { status: 'granted', needsSystemSettings: false };
+    }
+
+    return {
+      status: 'denied',
+      needsSystemSettings: !res.canAskAgain,
+    };
+  } catch {
+    if (Platform.OS === 'android') {
+      const apiLevel =
+        typeof Platform.Version === 'number'
+          ? Platform.Version
+          : Number(Platform.Version) || 0;
+      if (apiLevel < 33) {
+        return { status: 'granted', needsSystemSettings: false };
+      }
+      try {
+        const result = await PermissionsAndroid.request(
+          ANDROID_POST_NOTIFICATIONS as never,
+          {
+            title: isEn
+              ? 'Notification Permission'
+              : 'Permiso de notificaciones',
+            message: isEn
+              ? 'Receive alerts about new tourist places, cultural events and travel tips in Celendín.'
+              : 'Recibe avisos sobre nuevos lugares turísticos, eventos culturales y recomendaciones en Celendín.',
+            buttonPositive: isEn ? 'Allow' : 'Permitir',
+            buttonNegative: isEn ? 'Deny' : 'No permitir',
+          }
+        );
+        if (result === PermissionsAndroid.RESULTS.GRANTED) {
+          return { status: 'granted', needsSystemSettings: false };
+        }
+        return {
+          status: 'denied',
+          needsSystemSettings:
+            result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN,
+        };
+      } catch {
+        return { status: 'system_settings', needsSystemSettings: true };
+      }
+    }
     return { status: 'system_settings', needsSystemSettings: true };
   }
+}
 
-  return { status: 'unavailable', needsSystemSettings: false };
+export async function sendLocalNotification(
+  title: string,
+  body: string
+): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  try {
+    const status = await checkNotificationPermission();
+    if (status !== 'granted') return false;
+    await ensureAndroidNotificationChannel();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        sound: true,
+      },
+      trigger: null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function openSystemPermissionSettings(): Promise<boolean> {

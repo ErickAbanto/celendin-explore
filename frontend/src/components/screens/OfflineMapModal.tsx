@@ -336,7 +336,7 @@ function OfflineMapContent() {
         void fetchAndCacheCelendinStreets().then(setStreetWays);
       }
     });
-  }, [offlineMapMeta?.downloadedAt]);
+  }, [offlineMapMeta?.downloadedAt, offlineMapVisible, offlineMapTargetPlaceId]);
 
   const stopGpsWatch = useCallback(() => {
     if (watchSubRef.current) {
@@ -1327,6 +1327,7 @@ function OfflineMapContent() {
             ref={mapLibreRef}
             pins={pins}
             selectedPlaceId={selectedPlaceId}
+            originPoint={userCoords || CELENDIN_CENTER}
             userLocation={userCoords}
             routeCoordinates={activeRoadRoute?.coordinates ?? null}
             snappedRoutePoint={routeMetrics?.snappedRoutePoint ?? null}

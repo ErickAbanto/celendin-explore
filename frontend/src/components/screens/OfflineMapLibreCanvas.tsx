@@ -8,6 +8,7 @@ import React, {
 import { StyleSheet, View } from 'react-native';
 import type { CameraRef, MapRef } from '@maplibre/maplibre-react-native';
 import {
+  buildFallbackRouteGeoJson,
   buildGuidePointsGeoJson,
   buildPlacesGeoJson,
   buildRouteGeoJson,
@@ -26,6 +27,7 @@ export interface OfflineMapLibreCanvasHandle {
 interface Props {
   pins: readonly OfflinePlacePin[];
   selectedPlaceId: string | null;
+  originPoint: GeoPoint;
   userLocation: GeoPoint | null;
   routeCoordinates: readonly [number, number][] | null;
   snappedRoutePoint: GeoPoint | null;
@@ -43,6 +45,7 @@ const OfflineMapLibreCanvas = forwardRef<OfflineMapLibreCanvasHandle, Props>(
     {
       pins,
       selectedPlaceId,
+      originPoint,
       routeCoordinates,
       snappedRoutePoint,
       snappedSegmentIndex,
@@ -58,7 +61,6 @@ const OfflineMapLibreCanvas = forwardRef<OfflineMapLibreCanvasHandle, Props>(
     const ml = getMapLibreModule();
     const mapRef = useRef<MapRef | null>(null);
     const cameraRef = useRef<CameraRef | null>(null);
-    const initialFlyDoneRef = useRef(false);
 
     useImperativeHandle(
       ref,
@@ -74,20 +76,58 @@ const OfflineMapLibreCanvas = forwardRef<OfflineMapLibreCanvasHandle, Props>(
       []
     );
 
+    const selectedPin = useMemo(
+      () =>
+        selectedPlaceId
+          ? pins.find((p) => p.id === selectedPlaceId) || null
+          : null,
+      [pins, selectedPlaceId]
+    );
+
     useEffect(() => {
-      if (!selectedPlaceId || !cameraRef.current) return;
-      const target = pins.find((p) => p.id === selectedPlaceId);
-      if (!target) return;
-      if (!initialFlyDoneRef.current) {
-        initialFlyDoneRef.current = true;
-        return;
+      if (navActive || !selectedPin || !cameraRef.current) return;
+      const pts: [number, number][] =
+        routeCoordinates && routeCoordinates.length >= 2
+          ? routeCoordinates.map(([lat, lng]) => [lng, lat])
+          : [
+              [originPoint.longitude, originPoint.latitude],
+              [selectedPin.longitude, selectedPin.latitude],
+            ];
+
+      let west = Infinity;
+      let south = Infinity;
+      let east = -Infinity;
+      let north = -Infinity;
+      for (const [lng, lat] of pts) {
+        if (lng < west) west = lng;
+        if (lng > east) east = lng;
+        if (lat < south) south = lat;
+        if (lat > north) north = lat;
       }
-      cameraRef.current.flyTo({
-        center: [target.longitude, target.latitude],
-        zoom: 14.5,
-        duration: 550,
-      });
-    }, [selectedPlaceId, pins]);
+
+      const spanLat = Math.max(0.008, north - south);
+      const spanLng = Math.max(0.008, east - west);
+      cameraRef.current.fitBounds(
+        [
+          west - spanLng * 0.12,
+          south - spanLat * 0.12,
+          east + spanLng * 0.12,
+          north + spanLat * 0.12,
+        ],
+        {
+          padding: { top: 90, right: 48, bottom: 160, left: 48 },
+          duration: 600,
+        }
+      );
+    }, [
+      selectedPin?.id,
+      selectedPin?.latitude,
+      selectedPin?.longitude,
+      originPoint.latitude,
+      originPoint.longitude,
+      routeCoordinates,
+      navActive,
+    ]);
 
     const mapStyle = useMemo(() => getMapLibreStyle(styleId), [styleId]);
     const placesGeoJson = useMemo(
@@ -97,6 +137,13 @@ const OfflineMapLibreCanvas = forwardRef<OfflineMapLibreCanvasHandle, Props>(
     const routeGeoJson = useMemo(
       () => buildRouteGeoJson(routeCoordinates, snappedSegmentIndex),
       [routeCoordinates, snappedSegmentIndex]
+    );
+    const fallbackRouteGeoJson = useMemo(
+      () =>
+        routeCoordinates && routeCoordinates.length >= 2
+          ? { type: 'FeatureCollection' as const, features: [] }
+          : buildFallbackRouteGeoJson(originPoint, selectedPin),
+      [routeCoordinates, originPoint, selectedPin]
     );
     const guideGeoJson = useMemo(
       () => buildGuidePointsGeoJson(snappedRoutePoint, nextTurnPoint),
@@ -195,6 +242,25 @@ const OfflineMapLibreCanvas = forwardRef<OfflineMapLibreCanvasHandle, Props>(
                 'text-color': '#FFFFFF',
                 'text-halo-color': '#0F172A',
                 'text-halo-width': 1.5,
+              }}
+            />
+          </GeoJSONSource>
+
+          {/* Ruta directa guía mientras carga la ruta vial o sin conexión */}
+          <GeoJSONSource
+            id="celendin-route-fallback-src"
+            data={fallbackRouteGeoJson}
+          >
+            <Layer
+              id="celendin-route-fallback-line"
+              type="line"
+              source="celendin-route-fallback-src"
+              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              paint={{
+                'line-color': '#10B981',
+                'line-width': 4,
+                'line-dasharray': [2.5, 2],
+                'line-opacity': 0.9,
               }}
             />
           </GeoJSONSource>

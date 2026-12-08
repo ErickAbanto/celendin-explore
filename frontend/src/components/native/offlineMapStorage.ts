@@ -346,7 +346,7 @@ export async function fetchValhallaCarRoute(
     costing: 'auto',
     costing_options: {
       auto: {
-        use_tracks: 0.1,
+        use_tracks: 0.35,
         use_highways: 0.85,
         use_tolls: 0.5,
       },
@@ -427,21 +427,31 @@ export async function fetchSingleRoadRoute(
   if (valhallaRoute) return valhallaRoute;
 
   // 2. Respaldo con OSRM filtrando por la ruta más accesible
-  const url =
+  const osrmBase =
     `https://router.project-osrm.org/route/v1/driving/` +
     `${origin.longitude.toFixed(5)},${origin.latitude.toFixed(5)};` +
     `${destination.longitude.toFixed(5)},${destination.latitude.toFixed(5)}` +
-    `?overview=full&geometries=geojson&steps=true&alternatives=true&continue_straight=true`;
+    `?overview=full&geometries=geojson&steps=true&alternatives=true`;
 
-  try {
+  const fetchOsrmCandidate = async (
+    url: string
+  ): Promise<OsrmRouteCandidate | null> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9000);
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return null;
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) return null;
+      const data = (await res.json()) as OsrmApiResponse;
+      return selectMostAccessibleOsrmRoute(data?.routes || []);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-    const data = (await res.json()) as OsrmApiResponse;
-    const route = selectMostAccessibleOsrmRoute(data?.routes || []);
+  try {
+    const route =
+      (await fetchOsrmCandidate(`${osrmBase}&continue_straight=true`)) ||
+      (await fetchOsrmCandidate(osrmBase));
     const rawCoords = route?.geometry?.coordinates;
     if (!route || !Array.isArray(rawCoords) || rawCoords.length < 2) {
       return null;

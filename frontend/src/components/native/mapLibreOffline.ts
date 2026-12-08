@@ -348,6 +348,31 @@ export function buildRouteGeoJson(
   };
 }
 
+export function buildFallbackRouteGeoJson(
+  origin: GeoPoint | null,
+  destination: OfflinePlacePin | null
+): GeoJSON.FeatureCollection<GeoJSON.LineString> {
+  if (!origin || !destination) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [origin.longitude, origin.latitude],
+            [destination.longitude, destination.latitude],
+          ],
+        },
+      },
+    ],
+  };
+}
+
 export function buildGuidePointsGeoJson(
   snappedRoutePoint: GeoPoint | null,
   nextTurnPoint: GeoPoint | null

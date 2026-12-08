@@ -5,11 +5,6 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/CELENDI-EXPLORE.png",
-    "splash": {
-      "image": "./assets/images/CELENDI-EXPLORE.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0F5C41"
-    },
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
@@ -17,6 +12,11 @@
     },
     "android": {
       "package": "com.celendin.explore",
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0F5C41",
         "foregroundImage": "./assets/images/CELENDI-EXPLORE.png"
@@ -39,7 +39,24 @@
           "locationWhenInUsePermission": "Explora Celendín utiliza tu ubicación para actualizar el clima local, mostrar lugares cercanos y guiarte en el mapa offline."
         }
       ],
-      "@maplibre/maplibre-react-native"
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/CELENDI-EXPLORE.png",
+          "color": "#0F5C41",
+          "defaultChannel": "celendin_general"
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/CELENDI-EXPLORE.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0F5C41"
+        }
+      ]
     ]
   }
 }

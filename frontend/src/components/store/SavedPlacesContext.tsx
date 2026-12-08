@@ -43,6 +43,7 @@ import {
   loadAppSettings,
   saveAppSettings,
 } from '../native/settingsStorage';
+import { sendLocalNotification } from '../native/platformPermissions';
 import {
   clearOfflineMapStorage,
   downloadOfflineProvinceMap,
@@ -985,6 +986,15 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
           (route) => {
             if (route) void saveCachedRoadRoute(route);
           }
+        );
+      }
+
+      if (notificationPrefs.general && notificationPrefs.newPlaces) {
+        void sendLocalNotification(
+          saved.nombre,
+          language === 'en'
+            ? `New tourist destination added in ${saved.direccionCorta || 'Celendín'}.`
+            : `Nuevo destino turístico disponible en ${saved.direccionCorta || 'Celendín'}.`
         );
       }
 

@@ -16,6 +16,7 @@ import {
   SavedPlacesProvider,
   useSavedPlaces,
 } from './src/components/store/SavedPlacesContext';
+import { ensureAndroidNotificationChannel } from './src/components/native/platformPermissions';
 import { getColors } from './src/components/styles/theme';
 
 enableScreens(true);
@@ -28,6 +29,7 @@ function AppContent() {
   const baseTheme = darkMode ? DarkTheme : DefaultTheme;
 
   useEffect(() => {
+    void ensureAndroidNotificationChannel();
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const styleId = 'celendin-clean-web-styles';
       if (!document.getElementById(styleId)) {

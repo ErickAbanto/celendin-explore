@@ -83,8 +83,8 @@ export default function ProfilePreferencesCard({
             </Text>
             <Text style={[styles.rowSub, { color: colors.textSecondary }]}>
               {isEn
-                ? 'Theme, language & permissions'
-                : 'Tema, idioma y permisos'}
+                ? 'Theme, language, notifications & permissions'
+                : 'Tema, idioma, notificaciones y permisos'}
             </Text>
           </View>
 
