@@ -19,6 +19,7 @@ export interface FeaturedCarouselProps {
   items: SearchResultItem[];
   isSearching: boolean;
   isEn: boolean;
+  sectionTitle?: string;
   colors: ThemeColors;
   onPressSeeAll: () => void;
   onPressItem: (item: SearchResultItem) => void;
@@ -28,6 +29,7 @@ function FeaturedCarousel({
   items,
   isSearching,
   isEn,
+  sectionTitle,
   colors,
   onPressSeeAll,
   onPressItem,
@@ -139,9 +141,8 @@ function FeaturedCarousel({
             ? isEn
               ? `Search results (${items.length})`
               : `Resultados de búsqueda (${items.length})`
-            : isEn
-            ? 'Featured in Celendín'
-            : 'Destacados de Celendín'}
+            : sectionTitle ||
+              (isEn ? 'Featured in Celendín' : 'Destacados de Celendín')}
         </Text>
         <TouchableOpacity style={styles.seeAllBtn} onPress={onPressSeeAll}>
           <Text style={[styles.seeAllText, { color: colors.primaryLight }]}>

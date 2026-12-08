@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizePlace, tr } from '../constants/i18n';
+import { matchesPlaceCategory } from '../utils/search';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
 import { useFlatListScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import ScreenHeader from '../layout/ScreenHeader';
@@ -28,6 +29,7 @@ const FILTER_TABS = [
   'Cataratas',
   'Cultura',
   'Arqueología',
+  'Artesanía',
   'Aventura',
 ];
 
@@ -61,11 +63,7 @@ export default function LugaresScreen({ route, navigation }: Props) {
     const base =
       selectedCategory === 'Todos'
         ? places
-        : places.filter(
-            (item) =>
-              item.categoria === selectedCategory ||
-              item.categoriaFiltro === selectedCategory
-          );
+        : places.filter((item) => matchesPlaceCategory(item, selectedCategory));
     return base.map((item) => localizePlace(item, language));
   }, [places, selectedCategory, language]);
 

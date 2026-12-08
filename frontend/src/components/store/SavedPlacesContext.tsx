@@ -48,6 +48,7 @@ import {
   estimatePlaceMetricsFromCelendin,
   extractCoordsFromMapInput,
   geocodePlaceWithDetails,
+  isGoogleMapsLink,
   reverseGeocodeCoords,
 } from '../utils/placeGeocoding';
 import type {
@@ -733,11 +734,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
         latNum = fromText.latitude;
         lngNum = fromText.longitude;
         hasCoords = true;
-      } else if (
-        /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps|google\.com\/maps)/i.test(
-          mapUrl
-        )
-      ) {
+      } else if (isGoogleMapsLink(mapUrl)) {
         const resolved = await resolvePlaceMapLink(mapUrl).catch(() => null);
         if (
           resolved &&

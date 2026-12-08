@@ -8,6 +8,7 @@ import {
 } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableFreeze, enableScreens } from 'react-native-screens';
+import * as SplashScreen from 'expo-splash-screen';
 import TabNavigator from './src/components/navigation/TabNavigator';
 import WelcomeScreen from './src/components/screens/WelcomeScreen';
 import AdminPanelModal from './src/components/screens/AdminPanelModal';
@@ -28,6 +29,7 @@ function AppContent() {
   const baseTheme = darkMode ? DarkTheme : DefaultTheme;
 
   useEffect(() => {
+    void SplashScreen.hideAsync().catch(() => {});
     void ensureAndroidNotificationChannel();
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
       const styleId = 'celendin-clean-web-styles';

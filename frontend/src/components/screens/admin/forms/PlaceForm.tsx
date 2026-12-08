@@ -31,6 +31,7 @@ import {
   estimatePlaceMetricsFromCelendin,
   extractCoordsFromMapInput,
   geocodePlaceWithDetails,
+  isGoogleMapsLink,
   reverseGeocodeCoords,
   type GeocodedPlaceResult,
   type GeoPoint,
@@ -380,11 +381,7 @@ export default function PlaceForm({
     setForm((p) => ({ ...p, mapEmbedUrl: t }));
 
     const trimmed = t.trim();
-    if (
-      /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps|google\.com\/maps)/i.test(
-        trimmed
-      )
-    ) {
+    if (isGoogleMapsLink(trimmed)) {
       setLocating(true);
       setCoordHint('Extrayendo coordenadas desde el enlace de Google Maps...');
       void resolvePlaceMapLink(trimmed)

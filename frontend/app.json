@@ -50,9 +50,6 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/CELENDI-EXPLORE.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
           "backgroundColor": "#0F5C41"
         }
       ]

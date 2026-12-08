@@ -8,25 +8,32 @@ export interface GeocodedPlaceResult extends GeoPoint {
   fullLoc?: string;
 }
 
-export interface GoogleGeocodeResponse {
+interface GoogleGeocodeResponse {
   found: boolean;
   lat?: number;
   lng?: number;
   placeLabel?: string;
 }
 
-export const CELENDIN_CENTER: GeoPoint = {
+const CELENDIN_CENTER: GeoPoint = {
   latitude: -6.86543,
   longitude: -78.14547,
 };
 
 const OLC_ALPHABET = '23456789CFGHJMPQRVWX';
 
+export function isGoogleMapsLink(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return /^https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps|google\.com\/maps)/i.test(
+    url.trim()
+  );
+}
+
 function deg2rad(deg: number): number {
   return (deg * Math.PI) / 180;
 }
 
-export function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
+function haversineDistanceKm(a: GeoPoint, b: GeoPoint): number {
   const R = 6371;
   const dLat = deg2rad(b.latitude - a.latitude);
   const dLon = deg2rad(b.longitude - a.longitude);
@@ -54,7 +61,7 @@ function encodePlusCodePrefix(lat: number, lng: number): string {
   );
 }
 
-export function decodePlusCodeToCoords(
+function decodePlusCodeToCoords(
   raw?: string | null,
   refCenter: GeoPoint = CELENDIN_CENTER
 ): GeoPoint | null {

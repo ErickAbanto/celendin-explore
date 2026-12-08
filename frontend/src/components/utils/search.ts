@@ -251,3 +251,18 @@ export function buildGlobalSearchResults({
   scoredResults.sort((a, b) => b.score - a.score);
   return scoredResults.map((entry) => entry.item);
 }
+
+export function matchesPlaceCategory(
+  item: {
+    categoria?: string;
+    categoriaRaw?: string;
+    categoriaFiltro?: string;
+  },
+  categoryKey: string
+): boolean {
+  const target = cleanKeepEnye(categoryKey);
+  if (!target || target === 'todo' || target === 'todos') return true;
+  return [item.categoriaFiltro, item.categoriaRaw, item.categoria].some(
+    (val) => typeof val === 'string' && cleanKeepEnye(val) === target
+  );
+}

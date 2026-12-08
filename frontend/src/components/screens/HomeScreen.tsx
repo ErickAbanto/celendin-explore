@@ -22,6 +22,7 @@ import { useSecretTap } from '../hooks/useSecretTap';
 import {
   buildGlobalSearchResults,
   createSearchMatcher,
+  matchesPlaceCategory,
 } from '../utils/search';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import EmptyState from '../ui/EmptyState';
@@ -119,23 +120,36 @@ export default function HomeScreen({ navigation }: Props) {
     [emergencyNumbers, language]
   );
 
-  const filteredSavedPlaces = useMemo(
-    () => localizedSaved.filter((item) => textMatchesItem(item)),
-    [localizedSaved, textMatchesItem]
-  );
+  const filteredSavedPlaces = useMemo(() => {
+    if (selectedCategory === 'Guardados') {
+      return [];
+    }
+    return localizedSaved.filter(
+      (item) =>
+        textMatchesItem(item) &&
+        (selectedCategory === 'Todo' ||
+          matchesPlaceCategory(item, selectedCategory))
+    );
+  }, [localizedSaved, textMatchesItem, selectedCategory]);
 
   const featuredPlaces = useMemo<SearchResultItem[]>(() => {
     if (!isSearching) {
-      return localizedPlaces.filter((item) => {
-        if (item.esExperienciaHoy !== true) return false;
-        if (selectedCategory === 'Todo') return true;
-        if (selectedCategory === 'Guardados') return isSaved(item.id);
-        return (
-          item.categoriaFiltro === selectedCategory ||
-          item.categoriaRaw === selectedCategory ||
-          item.categoria === selectedCategory
+      if (selectedCategory === 'Todo') {
+        const onlyFeatured = localizedPlaces.filter(
+          (item) => item.esExperienciaHoy === true
         );
-      });
+        return onlyFeatured.length > 0 ? onlyFeatured : localizedPlaces;
+      }
+      if (selectedCategory === 'Guardados') {
+        return localizedPlaces.filter((item) => isSaved(item.id));
+      }
+      return localizedPlaces
+        .filter((item) => matchesPlaceCategory(item, selectedCategory))
+        .sort(
+          (a, b) =>
+            Number(b.esExperienciaHoy === true) -
+            Number(a.esExperienciaHoy === true)
+        );
     }
 
     return buildGlobalSearchResults({
@@ -290,6 +304,14 @@ export default function HomeScreen({ navigation }: Props) {
             items={featuredPlaces}
             isSearching={isSearching}
             isEn={isEn}
+            sectionTitle={
+              selectedCategory === 'Todo'
+                ? undefined
+                : `${
+                    categories.find((c) => c.key === selectedCategory)?.label ||
+                    selectedCategory
+                  } (${featuredPlaces.length})`
+            }
             colors={C}
             onPressSeeAll={handlePressSeeAll}
             onPressItem={handleFeaturedPress}
