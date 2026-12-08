@@ -26,15 +26,15 @@ import {
   geocodePlaceInGoogle,
   resolvePlaceMapLink,
 } from '../../../services/api';
-import { estimatePlaceMetricsFromCelendin } from '../../../native/offlineMapStorage';
 import { getGoogleMapsEmbedUrl } from '../../../utils/maps';
 import {
+  estimatePlaceMetricsFromCelendin,
   extractCoordsFromMapInput,
   geocodePlaceWithDetails,
   reverseGeocodeCoords,
   type GeocodedPlaceResult,
   type GeoPoint,
-} from '../../../utils/offlineMapMath';
+} from '../../../utils/placeGeocoding';
 import MapEmbedView from '../../../ui/MapEmbedView';
 import type { PlaceFormState, ThemeColors } from '../../../types/models';
 
@@ -848,7 +848,7 @@ export default function PlaceForm({
       />
 
       <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
-        Coordenadas para Mapa Offline (Latitud / Longitud)
+        Coordenadas del lugar (Latitud / Longitud)
       </Text>
       <View style={styles.threeCols}>
         <View style={styles.col}>
@@ -935,7 +935,7 @@ export default function PlaceForm({
       )}
       {hasValidCoords && !locating && (
         <Text style={[styles.coordOkText, { color: colors.primaryLight }]}>
-          ✓ Aparecerá en el Mapa Offline en ({parsedLat.toFixed(5)},{' '}
+          ✓ Coordenadas detectadas: ({parsedLat.toFixed(5)},{' '}
           {parsedLng.toFixed(5)})
         </Text>
       )}

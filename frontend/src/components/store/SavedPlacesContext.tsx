@@ -45,29 +45,11 @@ import {
 } from '../native/settingsStorage';
 import { sendLocalNotification } from '../native/platformPermissions';
 import {
-  clearOfflineMapStorage,
-  downloadOfflineProvinceMap,
   estimatePlaceMetricsFromCelendin,
-  fetchAndCacheAllPlaceRoutes,
-  fetchAndCacheCelendinStreets,
-  fetchSingleRoadRoute,
-  loadOfflineMapMetadata,
-  removeCachedRoadRoute,
-  saveCachedRoadRoute,
-} from '../native/offlineMapStorage';
-import {
-  clearMapLibreOfflinePacks,
-  downloadMapLibreOfflinePack,
-  isMapLibreNativeAvailable,
-  loadMapLibreMetadata,
-} from '../native/mapLibreOffline';
-import {
-  CELENDIN_CENTER,
   extractCoordsFromMapInput,
   geocodePlaceWithDetails,
-  resolvePlaceCoordinates,
   reverseGeocodeCoords,
-} from '../utils/offlineMapMath';
+} from '../utils/placeGeocoding';
 import type {
   ActionResult,
   AdminTab,
@@ -82,10 +64,6 @@ import type {
   LanguageCode,
   LocationPreferences,
   NotificationPreferences,
-  OfflineMapMetadata,
-  OfflineMapProgress,
-  OfflineMapRadiusKm,
-  OfflineMapStyleId,
   PlaceDTO,
   PlaceFormState,
   SosFormState,
@@ -122,20 +100,6 @@ export interface SavedPlacesContextValue {
   setLanguage: (lang: LanguageCode) => void;
   offlineReady: boolean;
   setOfflineReady: (value: boolean) => void;
-  offlineMapMeta: OfflineMapMetadata | null;
-  offlineMapDownloading: boolean;
-  offlineMapProgress: OfflineMapProgress | null;
-  offlineMapError: string | null;
-  offlineMapVisible: boolean;
-  offlineMapTargetPlaceId: string | null;
-  openOfflineMap: (placeId?: string) => void;
-  closeOfflineMap: () => void;
-  startOfflineMapDownload: (
-    radiusKm: OfflineMapRadiusKm,
-    styleId?: OfflineMapStyleId
-  ) => Promise<void>;
-  cancelOfflineMapDownload: () => void;
-  removeOfflineMap: () => Promise<void>;
   weatherSyncKey: number;
   notifyLocationChanged: () => void;
   adminVisible: boolean;
@@ -249,18 +213,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   );
   const [language, setLanguageState] = useState<LanguageCode>('es');
   const [offlineReady, setOfflineReadyState] = useState(false);
-  const [offlineMapMeta, setOfflineMapMeta] =
-    useState<OfflineMapMetadata | null>(null);
-  const [offlineMapDownloading, setOfflineMapDownloading] = useState(false);
-  const [offlineMapProgress, setOfflineMapProgress] =
-    useState<OfflineMapProgress | null>(null);
-  const [offlineMapError, setOfflineMapError] = useState<string | null>(null);
-  const [offlineMapVisible, setOfflineMapVisible] = useState(false);
-  const [offlineMapTargetPlaceId, setOfflineMapTargetPlaceId] = useState<
-    string | null
-  >(null);
   const [weatherSyncKey, setWeatherSyncKey] = useState(0);
-  const cancelMapDownloadRef = useRef(false);
 
   const darkMode =
     themeMode === 'dark' ||
@@ -394,18 +347,10 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [cached, storedSettings, mapMeta, mapLibreMeta] = await Promise.all([
+      const [cached, storedSettings] = await Promise.all([
         loadOfflineCache(),
         loadAppSettings(),
-        loadOfflineMapMetadata(),
-        loadMapLibreMetadata(),
       ]);
-      const effectiveMeta = isMapLibreNativeAvailable()
-        ? mapLibreMeta || mapMeta
-        : mapMeta;
-      if (active && effectiveMeta) {
-        setOfflineMapMeta(effectiveMeta);
-      }
       if (active && cached) {
         if (cached.places.length > 0) {
           setPlaces((prev) => (prev.length > 0 ? prev : cached.places));
@@ -576,78 +521,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
 
   const notifyLocationChanged = useCallback((): void => {
     setWeatherSyncKey((k) => k + 1);
-  }, []);
-
-  const openOfflineMap = useCallback((placeId?: string): void => {
-    setOfflineMapTargetPlaceId(placeId || null);
-    setOfflineMapVisible(true);
-  }, []);
-
-  const closeOfflineMap = useCallback((): void => {
-    setOfflineMapVisible(false);
-  }, []);
-
-  const startOfflineMapDownload = useCallback(
-    async (
-      radiusKm: OfflineMapRadiusKm,
-      styleId: OfflineMapStyleId = 'esri_streets'
-    ): Promise<void> => {
-      if (offlineMapDownloading) return;
-      cancelMapDownloadRef.current = false;
-      setOfflineMapError(null);
-      setOfflineMapDownloading(true);
-      setOfflineMapProgress({ completed: 0, total: 1, bytes: 0 });
-      try {
-        const res = isMapLibreNativeAvailable()
-          ? await (async () => {
-              const packRes = await downloadMapLibreOfflinePack({
-                radiusKm,
-                styleId,
-                onProgress: (p) => setOfflineMapProgress(p),
-                shouldCancel: () => cancelMapDownloadRef.current,
-              });
-              if (packRes.ok && !cancelMapDownloadRef.current) {
-                void Promise.allSettled([
-                  fetchAndCacheAllPlaceRoutes(places),
-                  fetchAndCacheCelendinStreets(),
-                ]);
-              }
-              return packRes;
-            })()
-          : await downloadOfflineProvinceMap({
-              radiusKm,
-              styleId,
-              places,
-              onProgress: (p) => setOfflineMapProgress(p),
-              shouldCancel: () => cancelMapDownloadRef.current,
-            });
-        if (res.ok && res.metadata) {
-          setOfflineMapMeta(res.metadata);
-          setOfflineReadyState(true);
-          persistProfilePatch({ offlineReady: true });
-        } else if (!res.cancelled && res.error) {
-          setOfflineMapError(res.error);
-        }
-      } catch {
-        setOfflineMapError(
-          'No se pudo completar la descarga del mapa. Verifica tu conexión.'
-        );
-      } finally {
-        setOfflineMapDownloading(false);
-      }
-    },
-    [offlineMapDownloading, places]
-  );
-
-  const cancelOfflineMapDownload = useCallback((): void => {
-    cancelMapDownloadRef.current = true;
-  }, []);
-
-  const removeOfflineMap = useCallback(async (): Promise<void> => {
-    await Promise.all([clearMapLibreOfflinePacks(), clearOfflineMapStorage()]);
-    setOfflineMapMeta(null);
-    setOfflineMapProgress(null);
-    setOfflineMapError(null);
   }, []);
 
   const setLanguage = (lang: LanguageCode): void => {
@@ -980,15 +853,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       });
       setPlaces((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
 
-      const destCoords = resolvePlaceCoordinates(saved);
-      if (destCoords) {
-        void fetchSingleRoadRoute(CELENDIN_CENTER, saved.id, destCoords).then(
-          (route) => {
-            if (route) void saveCachedRoadRoute(route);
-          }
-        );
-      }
-
       if (notificationPrefs.general && notificationPrefs.newPlaces) {
         void sendLocalNotification(
           saved.nombre,
@@ -1033,17 +897,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
         })
       );
 
-      const destCoords = resolvePlaceCoordinates(
-        updatedPlace || { id: placeId, ...payload }
-      );
-      if (destCoords) {
-        void fetchSingleRoadRoute(CELENDIN_CENTER, placeId, destCoords).then(
-          (route) => {
-            if (route) void saveCachedRoadRoute(route);
-          }
-        );
-      }
-
       return { ok: true };
     } catch (e) {
       return dbError(e);
@@ -1057,7 +910,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       return dbError(e);
     }
     deletedPlaceIdsRef.current.add(placeId);
-    void removeCachedRoadRoute(placeId);
     setPlaces((prev) => prev.filter((item) => item.id !== placeId));
     setSavedIds((prev) => {
       if (!prev.includes(placeId)) return prev;
@@ -1397,17 +1249,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       setLanguage,
       offlineReady,
       setOfflineReady,
-      offlineMapMeta,
-      offlineMapDownloading,
-      offlineMapProgress,
-      offlineMapError,
-      offlineMapVisible,
-      offlineMapTargetPlaceId,
-      openOfflineMap,
-      closeOfflineMap,
-      startOfflineMapDownload,
-      cancelOfflineMapDownload,
-      removeOfflineMap,
       weatherSyncKey,
       notifyLocationChanged,
       adminVisible,
@@ -1456,17 +1297,6 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
       setLocationPref,
       language,
       offlineReady,
-      offlineMapMeta,
-      offlineMapDownloading,
-      offlineMapProgress,
-      offlineMapError,
-      offlineMapVisible,
-      offlineMapTargetPlaceId,
-      openOfflineMap,
-      closeOfflineMap,
-      startOfflineMapDownload,
-      cancelOfflineMapDownload,
-      removeOfflineMap,
       weatherSyncKey,
       notifyLocationChanged,
       adminVisible,

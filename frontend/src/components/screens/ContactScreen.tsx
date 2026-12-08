@@ -24,7 +24,6 @@ import { useScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import { callPhoneNumber } from '../native/externalLinks';
 import ProfileHeroCard from './profile/ProfileHeroCard';
 import SavedPlacesSlider from './profile/SavedPlacesSlider';
-import OfflineMapBanner from './home/OfflineMapBanner';
 import TransportSectionCard from './profile/TransportSectionCard';
 import ProfilePreferencesCard from './profile/ProfilePreferencesCard';
 import SosModal from './profile/SosModal';
@@ -219,13 +218,6 @@ export default function ContactScreen({ route, navigation }: Props) {
         <ProfileHeroCard
           isEn={isEn}
           onPressSos={() => setSosModalVisible(true)}
-        />
-
-        <OfflineMapBanner
-          isEn={isEn}
-          darkMode={darkMode}
-          colors={C}
-          compact
         />
 
         <SavedPlacesSlider

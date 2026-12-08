@@ -47,7 +47,6 @@
           "defaultChannel": "celendin_general"
         }
       ],
-      "@maplibre/maplibre-react-native",
       [
         "expo-splash-screen",
         {

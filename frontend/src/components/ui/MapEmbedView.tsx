@@ -5,7 +5,7 @@ import { buildMapIframeHtml } from '../utils/maps';
 import {
   extractCoordsFromMapInput,
   type GeoPoint,
-} from '../utils/offlineMapMath';
+} from '../utils/placeGeocoding';
 import type { ThemeColors } from '../types/models';
 
 export interface MapEmbedViewProps {
