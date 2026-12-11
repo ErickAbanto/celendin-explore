@@ -48,7 +48,7 @@ export const ROUTE_TABS: readonly {
 }[] = [
   { key: 'places', label: 'Lugares', icon: 'location-outline' },
   { key: 'directory', label: 'Directorio', icon: 'restaurant-outline' },
-  { key: 'perfil', label: 'Perfil', icon: 'person-outline' },
+  { key: 'perfil', label: 'Ajustes', icon: 'person-outline' },
 ];
 
 export const IMAGE_URL_REGEX = /^https?:\/\/\S+$/i;
