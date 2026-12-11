@@ -63,10 +63,18 @@ export default function WeatherModal({
                   size={36}
                   color={liveWeather.iconColor || '#F59E0B'}
                 />
-                <View>
-                  <Text style={[styles.weatherHeroTemp, { color: colors.text }]}>
-                    {liveWeather.temp}°C
-                  </Text>
+                <View style={styles.weatherHeroTextWrap}>
+                  <View style={styles.weatherTempRow}>
+                    <Text style={[styles.weatherHeroTemp, { color: colors.text }]}>
+                      {liveWeather.temp}°C
+                    </Text>
+                    <View style={styles.weatherLiveBadge}>
+                      <View style={styles.weatherLiveDot} />
+                      <Text style={styles.weatherLiveText}>
+                        {isEn ? 'LIVE' : 'EN VIVO'}
+                      </Text>
+                    </View>
+                  </View>
                   <Text
                     style={[
                       styles.weatherHeroCondition,
@@ -77,12 +85,6 @@ export default function WeatherModal({
                     {liveWeather.tempMin}°
                   </Text>
                 </View>
-              </View>
-              <View style={styles.weatherLiveBadge}>
-                <View style={styles.weatherLiveDot} />
-                <Text style={styles.weatherLiveText}>
-                  {isEn ? 'LIVE' : 'EN VIVO'}
-                </Text>
               </View>
             </View>
 
@@ -227,11 +229,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  weatherHeroLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  weatherHeroLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  weatherHeroTextWrap: { flex: 1, minWidth: 0 },
+  weatherTempRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 10,
+  },
   weatherHeroTemp: { fontSize: 24, fontWeight: '900', lineHeight: 26 },
-  weatherHeroCondition: { fontSize: 13.5, fontWeight: '800', marginTop: 2 },
+  weatherHeroCondition: { fontSize: 13, fontWeight: '800', marginTop: 2 },
   weatherLiveBadge: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: 'rgba(16, 185, 129, 0.14)',
