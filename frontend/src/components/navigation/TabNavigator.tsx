@@ -25,7 +25,10 @@ function getTabIconName(
   if (routeName === 'Directorio') {
     return focused ? 'restaurant' : 'restaurant-outline';
   }
-  return focused ? 'person' : 'person-outline';
+  if (routeName === 'Perfil / Offline') {
+    return focused ? 'settings' : 'settings-outline';
+  }
+  return 'ellipse-outline';
 }
 
 const CustomTabBar = React.memo(function CustomTabBar({
