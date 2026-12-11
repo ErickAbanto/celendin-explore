@@ -12,15 +12,18 @@ export function useCelendinWeather(
   locationSyncKey?: unknown
 ): {
   liveWeather: WeatherData;
-  refreshWeather: () => Promise<void>;
+  refreshWeather: (promptForLocation?: boolean) => Promise<void>;
 } {
   const [liveWeather, setLiveWeather] = useState<WeatherData>(
     DEFAULT_CELENDIN_WEATHER
   );
 
-  const refreshWeather = useCallback(async () => {
+  const refreshWeather = useCallback(async (promptForLocation = false) => {
     try {
-      const userCoords = await getCurrentUserCoordinates(true);
+      const userCoords = await getCurrentUserCoordinates(
+        true,
+        promptForLocation
+      );
       const next = await fetchCelendinWeatherData(userCoords);
       if (next) {
         setLiveWeather((prev) => ({ ...prev, ...next }));
@@ -31,13 +34,13 @@ export function useCelendinWeather(
   }, []);
 
   useEffect(() => {
-    void refreshWeather();
+    void refreshWeather(true);
     const timer = setInterval(() => {
-      void refreshWeather();
+      void refreshWeather(false);
     }, intervalMs);
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        void refreshWeather();
+        void refreshWeather(false);
       }
     });
     return () => {

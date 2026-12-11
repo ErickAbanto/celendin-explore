@@ -140,9 +140,14 @@ export async function requestLocationPermission(
 }
 
 export async function getCurrentUserCoordinates(
-  resolvePlaceName = true
+  resolvePlaceName = true,
+  promptIfNeeded = false
 ): Promise<UserCoordinatesResult | null> {
-  const status = await checkLocationPermission();
+  let status = await checkLocationPermission();
+  if (status === 'prompt' && promptIfNeeded) {
+    const req = await requestLocationPermission(false);
+    status = req.status;
+  }
   if (status !== 'granted') return null;
 
   if (Platform.OS === 'web' && typeof navigator !== 'undefined') {
@@ -157,23 +162,34 @@ export async function getCurrentUserCoordinates(
           });
         },
         () => resolve(null),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
       );
     });
   }
 
   try {
-    const servicesEnabled = await Location.hasServicesEnabledAsync();
+    let servicesEnabled = await Location.hasServicesEnabledAsync();
+    if (!servicesEnabled && Platform.OS === 'android' && promptIfNeeded) {
+      await Location.enableNetworkProviderAsync().catch(() => undefined);
+      servicesEnabled = await Location.hasServicesEnabledAsync();
+    }
     if (!servicesEnabled) return null;
 
-    let coordsObj = await Location.getLastKnownPositionAsync({
-      maxAge: 180000,
-      requiredAccuracy: 1500,
-    });
-    if (!coordsObj) {
+    let coordsObj: Location.LocationObject | null = null;
+    try {
       coordsObj = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+        accuracy: Location.Accuracy.High,
       });
+    } catch {
+      coordsObj = await Location.getLastKnownPositionAsync({
+        maxAge: 60000,
+        requiredAccuracy: 150,
+      });
+      if (!coordsObj) {
+        coordsObj = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+      }
     }
     if (!coordsObj?.coords) return null;
 

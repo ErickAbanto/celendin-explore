@@ -260,7 +260,7 @@ export default function HomeScreen({ navigation }: Props) {
               setSelectedCategory('Todo');
               setSearchQuery('');
               void syncPlaces(true);
-              void refreshWeather();
+              void refreshWeather(true);
             }}
             tintColor={COLORS.primary}
             colors={[COLORS.primary]}
@@ -277,7 +277,7 @@ export default function HomeScreen({ navigation }: Props) {
           onChangeSearch={setSearchQuery}
           onSecretTap={handleSecretTap}
           onPressWeather={() => {
-            void refreshWeather();
+            void refreshWeather(true);
             setInfoModal('weather');
           }}
           onPressSafety={() => setInfoModal('safety')}
