@@ -14,6 +14,7 @@ import { MAX_REVIEWS_PER_ITEM } from '../constants/config';
 import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizeDirectoryItem } from '../constants/i18n';
+import { matchesPlaceCategory } from '../utils/search';
 import { useReturnOrigin } from '../hooks/useReturnOrigin';
 import { useFlatListScrollToHighlighted } from '../hooks/useScrollToHighlighted';
 import { callPhoneNumber, openWhatsAppChat } from '../native/externalLinks';
@@ -64,7 +65,9 @@ export default function PortfolioScreen({ route, navigation }: Props) {
     const base =
       selectedCategory === 'Todos'
         ? directoryItems
-        : directoryItems.filter((item) => item.categoria === selectedCategory);
+        : directoryItems.filter((item) =>
+            matchesPlaceCategory(item, selectedCategory)
+          );
     return base.map((item) => localizeDirectoryItem(item, language));
   }, [selectedCategory, directoryItems, language]);
 
@@ -101,9 +104,12 @@ export default function PortfolioScreen({ route, navigation }: Props) {
       (d) => d.id === targetId || d._id === targetId
     );
     const rawCat = route?.params?.targetCategory || matchedItem?.categoria;
-    const nextCat = DIRECTORY_CATEGORIES.some((c) => c.key === rawCat)
-      ? rawCat || 'Todos'
-      : 'Todos';
+    const nextCat =
+      (rawCat &&
+        DIRECTORY_CATEGORIES.find((c) =>
+          matchesPlaceCategory({ categoria: rawCat }, c.key)
+        )?.key) ||
+      'Todos';
     const resolvedId = matchedItem?.id || targetId;
 
     if (nextCat !== selectedCategory) {

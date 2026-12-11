@@ -29,7 +29,6 @@ const FILTER_TABS = [
   'Cataratas',
   'Cultura',
   'Arqueología',
-  'Artesanía',
   'Aventura',
 ];
 
@@ -107,7 +106,11 @@ export default function LugaresScreen({ route, navigation }: Props) {
       matched?.categoriaFiltro ||
       matched?.categoria;
     const nextCat =
-      rawCat && FILTER_TABS.includes(rawCat) ? rawCat : 'Todos';
+      (rawCat &&
+        FILTER_TABS.find((t) =>
+          matchesPlaceCategory({ categoria: rawCat }, t)
+        )) ||
+      'Todos';
     const resolvedId = matched?.id || targetId;
 
     setLugarDetalle(null);
