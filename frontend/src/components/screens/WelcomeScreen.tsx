@@ -83,7 +83,6 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
           <Text style={styles.ctaText}>
             {isEn ? 'Explore Celendín' : 'Explorar Celendín'}
           </Text>
-          <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
         </Pressable>
       </View>
     </View>
