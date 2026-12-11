@@ -66,7 +66,7 @@ export default function WeatherModal({
                 <View style={styles.weatherHeroTextWrap}>
                   <View style={styles.weatherTempRow}>
                     <Text style={[styles.weatherHeroTemp, { color: colors.text }]}>
-                      {liveWeather.temp}°C
+                      {liveWeather.isPending ? '--°' : `${liveWeather.temp}°C`}
                     </Text>
                     <View style={styles.weatherLiveBadge}>
                       <View style={styles.weatherLiveDot} />
@@ -81,8 +81,11 @@ export default function WeatherModal({
                       { color: colors.primaryLight },
                     ]}
                   >
-                    {tr(liveWeather.desc, language)} · {liveWeather.tempMax}°/
-                    {liveWeather.tempMin}°
+                    {liveWeather.isPending
+                      ? isEn
+                        ? 'Getting your location...'
+                        : 'Obteniendo tu ubicación...'
+                      : `${tr(liveWeather.desc, language)} · ${liveWeather.tempMax}°/${liveWeather.tempMin}°`}
                   </Text>
                 </View>
               </View>

@@ -65,9 +65,15 @@ export default function HomeHeader({
               color={liveWeather.iconColor || '#FBBF24'}
             />
             <View style={styles.weatherTextWrap}>
-              <Text style={styles.weatherTemp}>{liveWeather.temp}°C</Text>
+              <Text style={styles.weatherTemp}>
+                {liveWeather.isPending ? '--°' : `${liveWeather.temp}°C`}
+              </Text>
               <Text style={styles.weatherDesc} numberOfLines={1}>
-                {tr(liveWeather.desc, language)}
+                {liveWeather.isPending
+                  ? isEn
+                    ? 'Locating...'
+                    : 'Ubicando...'
+                  : tr(liveWeather.desc, language)}
               </Text>
             </View>
           </TouchableOpacity>

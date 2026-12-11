@@ -89,6 +89,7 @@ export interface WeatherData extends WeatherClassification {
   longitude?: number;
   locationLabel?: string;
   usingUserLocation?: boolean;
+  isPending?: boolean;
 }
 
 export type SearchKind = 'place' | 'directory' | 'transport' | 'emergency';

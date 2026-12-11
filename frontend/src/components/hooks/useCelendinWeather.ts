@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_CELENDIN_WEATHER,
   fetchCelendinWeatherData,
 } from '../services/weatherApi';
 import { getCurrentUserCoordinates } from '../native/platformPermissions';
 import type { WeatherData } from '../types/models';
+
+const WEATHER_CACHE_KEY = '@celendin_explore_last_weather_v1';
 
 export function useCelendinWeather(
   intervalMs = 60000,
@@ -14,9 +17,10 @@ export function useCelendinWeather(
   liveWeather: WeatherData;
   refreshWeather: (promptForLocation?: boolean) => Promise<void>;
 } {
-  const [liveWeather, setLiveWeather] = useState<WeatherData>(
-    DEFAULT_CELENDIN_WEATHER
-  );
+  const [liveWeather, setLiveWeather] = useState<WeatherData>({
+    ...DEFAULT_CELENDIN_WEATHER,
+    isPending: true,
+  });
 
   const refreshWeather = useCallback(async (promptForLocation = false) => {
     try {
@@ -26,14 +30,40 @@ export function useCelendinWeather(
       );
       const next = await fetchCelendinWeatherData(userCoords);
       if (next) {
-        setLiveWeather((prev) => ({ ...prev, ...next }));
+        setLiveWeather((prev) => {
+          const merged: WeatherData = { ...prev, ...next, isPending: false };
+          void AsyncStorage.setItem(
+            WEATHER_CACHE_KEY,
+            JSON.stringify(merged)
+          ).catch(() => undefined);
+          return merged;
+        });
+      } else {
+        setLiveWeather((prev) =>
+          prev.isPending ? { ...prev, isPending: false } : prev
+        );
       }
     } catch {
-      // Conserva lectura actual
+      setLiveWeather((prev) =>
+        prev.isPending ? { ...prev, isPending: false } : prev
+      );
     }
   }, []);
 
   useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(WEATHER_CACHE_KEY)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const cached = JSON.parse(raw) as Partial<WeatherData> | null;
+        if (cached && typeof cached.temp === 'number') {
+          setLiveWeather((prev) =>
+            prev.isPending ? { ...prev, ...cached, isPending: false } : prev
+          );
+        }
+      })
+      .catch(() => undefined);
+
     void refreshWeather(true);
     const timer = setInterval(() => {
       void refreshWeather(false);
@@ -44,6 +74,7 @@ export function useCelendinWeather(
       }
     });
     return () => {
+      active = false;
       clearInterval(timer);
       sub.remove();
     };
