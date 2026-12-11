@@ -196,7 +196,7 @@ export default function ContactScreen({ route, navigation }: Props) {
               </Pressable>
             ) : (
               <Text style={[styles.screenTitle, { color: C.text }]}>
-                {isEn ? 'Profile' : 'Perfil'}
+                {isEn ? 'Settings' : 'Ajustes'}
               </Text>
             )}
           </View>

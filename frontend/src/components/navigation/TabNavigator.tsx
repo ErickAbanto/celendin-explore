@@ -178,8 +178,8 @@ export default function TabNavigator() {
         component={ContactScreen}
         options={{
           headerShown: false,
-          title: isEn ? 'Profile' : 'Perfil',
-          tabBarLabel: isEn ? 'Profile' : 'Perfil',
+          title: isEn ? 'Settings' : 'Ajustes',
+          tabBarLabel: isEn ? 'Settings' : 'Ajustes',
         }}
       />
     </Tab.Navigator>
