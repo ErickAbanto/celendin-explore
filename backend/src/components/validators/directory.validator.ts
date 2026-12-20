@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type {
   CreateDirectoryItemDTO,
   DirectoryItemDTO,
@@ -7,10 +8,36 @@ import { LIMITS } from '../constants/limits';
 import { MESSAGES } from '../constants/messages';
 import { cleanText, normalizePhonePair, slugifyId } from '../utils/helpers';
 
+const directoryInputSchema = z
+  .object({
+    id: z.string().optional(),
+    nombre: z.string().optional(),
+    categoria: z.string().optional(),
+    badge: z.string().optional(),
+    rangoPrecio: z.string().optional(),
+    especialidad: z.string().optional(),
+    direccion: z.string().optional(),
+    telefono: z.string().optional(),
+    whatsapp: z.string().optional(),
+    imagen: z.string().optional(),
+  })
+  .passthrough();
+
+export const directoryRatingSchema = z
+  .object({
+    rating: z.coerce.number().min(1).max(5).default(5),
+  })
+  .passthrough();
+
 export function validateAndSanitizeDirectoryCreate(
-  body: Partial<CreateDirectoryItemDTO> = {},
+  rawBody: Partial<CreateDirectoryItemDTO> = {},
   count = 0
 ): { error?: string; data?: DirectoryItemDTO } {
+  const parsed = directoryInputSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return { error: MESSAGES.DIRECTORY_REQUIRED };
+  }
+  const body = parsed.data;
   const nombre = cleanText(body.nombre, 80);
   const categoria = cleanText(body.categoria || 'Gastronomía', 35);
   const especialidad = cleanText(body.especialidad, 140);
@@ -65,9 +92,12 @@ export interface DirectoryUpdateFields {
 }
 
 export function sanitizeDirectoryUpdate(
-  body: UpdateDirectoryItemDTO = {}
+  rawBody: UpdateDirectoryItemDTO = {}
 ): DirectoryUpdateFields {
+  const parsed = directoryInputSchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
   const updates: DirectoryUpdateFields = {};
+
   if (typeof body.nombre === 'string' && body.nombre.trim()) {
     updates.nombre = body.nombre.trim().slice(0, 80);
   }

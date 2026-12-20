@@ -11,6 +11,7 @@ import {
   sha256Hex,
   verifyPassword,
 } from '../utils/password';
+import { signAdminSessionJwt, verifyAdminSessionJwt } from '../utils/jwt';
 import { bootstrapAdminSchema } from '../validators/auth.validator';
 import * as authRepo from '../repositories/auth.repository';
 import type { AdminUserDocument } from '../models/AdminUser';
@@ -27,7 +28,6 @@ const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
 const REMEMBER_ME_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Hash Argon2id ficticio para evitar enumeración por tiempo cuando el correo no existe
 let dummyHashPromise: Promise<string> | null = null;
 function getDummyHash(): Promise<string> {
   if (!dummyHashPromise) {
@@ -45,10 +45,17 @@ function toUserDTO(user: AdminUserDocument): AdminSessionUserDTO {
   };
 }
 
-export interface VerifiedAdminContext {
-  user: AdminSessionUserDTO;
-  session: AdminSessionDocument;
-}
+export type SessionVerificationResult =
+  | {
+      ok: true;
+      user: AdminSessionUserDTO;
+      session: AdminSessionDocument;
+    }
+  | {
+      ok: false;
+      status: 401 | 403;
+      error: string;
+    };
 
 export async function loginAdmin(input: {
   email: string;
@@ -57,7 +64,7 @@ export async function loginAdmin(input: {
   ipAddress: string;
   userAgent: string;
 }): Promise<{
-  rawSessionToken: string;
+  sessionJwt: string;
   csrfToken: string;
   expiresAt: string;
   ttlMs: number;
@@ -123,8 +130,18 @@ export async function loginAdmin(input: {
     expiresAt: expiresAtDate,
   });
 
+  const sessionJwt = signAdminSessionJwt(
+    {
+      sid: rawSessionToken,
+      sub: String(user._id),
+      role: user.role,
+      tv: user.tokenVersion,
+    },
+    ttlMs
+  );
+
   return {
-    rawSessionToken,
+    sessionJwt,
     csrfToken,
     expiresAt: expiresAtDate.toISOString(),
     ttlMs,
@@ -132,36 +149,62 @@ export async function loginAdmin(input: {
   };
 }
 
-export async function verifySessionToken(
-  rawSessionToken: string | undefined
-): Promise<VerifiedAdminContext | null> {
-  if (!rawSessionToken || rawSessionToken.length < 32) {
-    return null;
+export async function verifyAdminSessionDetailed(
+  rawJwtToken: string | undefined
+): Promise<SessionVerificationResult> {
+  if (!rawJwtToken) {
+    return { ok: false, status: 401, error: 'No autenticado. Inicia sesión.' };
   }
 
-  const sessionHash = sha256Hex(rawSessionToken);
-  const session = await authRepo.findSessionByHash(sessionHash);
-  if (!session) return null;
-  if (session.revokedAt !== null) return null;
-  if (session.expiresAt.getTime() <= Date.now()) return null;
+  const claims = verifyAdminSessionJwt(rawJwtToken);
+  if (!claims) {
+    return { ok: false, status: 401, error: 'Token JWT inválido o expirado.' };
+  }
+
+  const session = await authRepo.findSessionByHash(sha256Hex(claims.sid));
+  if (
+    !session ||
+    session.revokedAt !== null ||
+    session.expiresAt.getTime() <= Date.now() ||
+    String(session.adminId) !== claims.sub
+  ) {
+    return { ok: false, status: 401, error: 'Sesión expirada o inválida.' };
+  }
 
   const user = await authRepo.findAdminById(session.adminId);
-  if (!user) return null;
-  if (!user.isActive) return null;
-  if (user.role !== 'admin') return null;
-  if (user.tokenVersion !== session.tokenVersion) return null;
+  if (!user || !user.isActive) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Cuenta deshabilitada o inexistente.',
+    };
+  }
+  if (user.role !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Acceso denegado. Se requiere rol de administrador.',
+    };
+  }
+  if (
+    user.tokenVersion !== session.tokenVersion ||
+    user.tokenVersion !== claims.tv
+  ) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sesión revocada por cambio de credenciales.',
+    };
+  }
 
-  return {
-    user: toUserDTO(user),
-    session,
-  };
+  return { ok: true, user: toUserDTO(user), session };
 }
 
 export async function getSessionStatus(
-  rawSessionToken: string | undefined
+  rawJwtToken: string | undefined
 ): Promise<AdminSessionStatusDTO> {
-  const verified = await verifySessionToken(rawSessionToken);
-  if (!verified) {
+  const verified = await verifyAdminSessionDetailed(rawJwtToken);
+  if (!verified.ok) {
     return { authenticated: false, user: null };
   }
 
@@ -180,10 +223,11 @@ export async function getSessionStatus(
 }
 
 export async function logoutAdmin(
-  rawSessionToken: string | undefined
+  rawJwtToken: string | undefined
 ): Promise<void> {
-  if (!rawSessionToken) return;
-  await authRepo.revokeSessionByHash(sha256Hex(rawSessionToken));
+  const claims = verifyAdminSessionJwt(rawJwtToken);
+  if (!claims) return;
+  await authRepo.revokeSessionByHash(sha256Hex(claims.sid));
 }
 
 export async function changeAdminPassword(input: {
@@ -224,14 +268,8 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     TransportAgency.countDocuments(),
   ]);
 
-  const placeReviews = places.reduce(
-    (sum, p) => sum + (Array.isArray(p.reviews) ? p.reviews.length : 0),
-    0
-  );
-  const dirReviews = directoryItems.reduce(
-    (sum, d) => sum + (Array.isArray(d.reviews) ? d.reviews.length : 0),
-    0
-  );
+  const countReviews = (items: { reviews?: unknown[] }[]) =>
+    items.reduce((sum, item) => sum + (Array.isArray(item.reviews) ? item.reviews.length : 0), 0);
 
   return {
     placesCount: places.length,
@@ -239,7 +277,7 @@ export async function getAdminStats(): Promise<AdminStatsDTO> {
     bannersCount,
     emergenciesCount,
     transportCount,
-    totalReviews: placeReviews + dirReviews,
+    totalReviews: countReviews(places) + countReviews(directoryItems),
   };
 }
 
@@ -248,8 +286,7 @@ export async function bootstrapInitialAdminFromEnv(): Promise<void> {
   const password = env.adminBootstrapPassword;
   if (!email || !password) return;
 
-  const existingCount = await authRepo.countAdmins();
-  if (existingCount > 0) return;
+  if ((await authRepo.countAdmins()) > 0) return;
 
   const parsed = bootstrapAdminSchema.safeParse({ email, password });
   if (!parsed.success) {

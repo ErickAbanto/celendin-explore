@@ -5,6 +5,7 @@ import type {
   UpdatePlaceDTO,
 } from '@shared/types';
 import * as placesService from '../services/places.service';
+import * as mapsGeocodeService from '../services/mapsGeocode.service';
 
 export async function geocodeGooglePlace(
   req: Request<Record<string, string>, unknown, { query?: string }>,
@@ -12,7 +13,7 @@ export async function geocodeGooglePlace(
   next: NextFunction
 ): Promise<void> {
   try {
-    const result = await placesService.geocodePlaceInGoogleMaps(
+    const result = await mapsGeocodeService.geocodePlaceInGoogleMaps(
       req.body?.query || ''
     );
     res.json(result);
@@ -27,7 +28,7 @@ export async function resolveMapLink(
   next: NextFunction
 ): Promise<void> {
   try {
-    const result = await placesService.resolveMapLink(req.body?.url || '');
+    const result = await mapsGeocodeService.resolveMapLink(req.body?.url || '');
     res.json(result);
   } catch (e) {
     next(e);

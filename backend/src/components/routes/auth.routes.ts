@@ -11,4 +11,9 @@ router.get('/session', authController.getSession);
 router.post('/logout', requireAdmin, authController.logout);
 router.post('/change-password', requireAdmin, authController.changePassword);
 
+// Recuperación de contraseña exclusiva para el correo autorizado del propietario
+router.post('/forgot-password', authRateLimit, authController.forgotPassword);
+router.post('/verify-reset-code', authRateLimit, authController.verifyResetCode);
+router.post('/reset-password', authRateLimit, authController.resetPassword);
+
 export default router;

@@ -11,6 +11,10 @@ const MAX_ENTRIES = 5000;
 
 const buckets = new Map<string, AttemptBucket>();
 
+export function clearAuthRateLimitBuckets(): void {
+  buckets.clear();
+}
+
 export function authRateLimit(
   req: Request,
   res: Response,

@@ -7,6 +7,14 @@ export interface AdminTwoFactorConfig {
   secretEncrypted: string | null;
 }
 
+export interface AdminPasswordResetState {
+  codeHash: string | null;
+  resetTokenHash: string | null;
+  expiresAt: Date | null;
+  attempts: number;
+  requestedAt: Date | null;
+}
+
 export interface AdminUserDocument {
   _id: Types.ObjectId;
   email: string;
@@ -18,6 +26,7 @@ export interface AdminUserDocument {
   lockUntil: Date | null;
   lastLoginAt: Date | null;
   twoFactor: AdminTwoFactorConfig;
+  passwordReset?: AdminPasswordResetState;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -71,6 +80,13 @@ const adminUserSchema = new Schema<AdminUserDocument>(
       enabled: { type: Boolean, default: false },
       method: { type: String, enum: ['totp', null], default: null },
       secretEncrypted: { type: String, default: null, select: false },
+    },
+    passwordReset: {
+      codeHash: { type: String, default: null, select: false },
+      resetTokenHash: { type: String, default: null, select: false },
+      expiresAt: { type: Date, default: null },
+      attempts: { type: Number, default: 0 },
+      requestedAt: { type: Date, default: null },
     },
   },
   { timestamps: true }

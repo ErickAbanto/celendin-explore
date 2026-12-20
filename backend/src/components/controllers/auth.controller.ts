@@ -5,17 +5,22 @@ import {
   type AuthenticatedAdminRequest,
 } from '../middlewares/requireAdmin';
 import * as authService from '../services/auth.service';
+import * as passwordRecoveryService from '../services/passwordRecovery.service';
+import { extractSessionTokenFromRequest } from '../utils/jwt';
 import {
   changePasswordSchema,
+  forgotPasswordSchema,
   loginSchema,
+  resetPasswordSchema,
+  verifyResetCodeSchema,
 } from '../validators/auth.validator';
 
 function setAdminSessionCookie(
   res: Response,
-  rawToken: string,
+  sessionJwt: string,
   maxAgeMs: number = env.sessionTtlMs
 ): void {
-  res.cookie(env.adminCookieName, rawToken, {
+  res.cookie(env.adminCookieName, sessionJwt, {
     httpOnly: true,
     secure: env.isProduction,
     sameSite: env.cookieSameSite,
@@ -46,7 +51,7 @@ export async function login(
       userAgent: req.get('user-agent') ?? '',
     });
 
-    setAdminSessionCookie(res, result.rawSessionToken, result.ttlMs);
+    setAdminSessionCookie(res, result.sessionJwt, result.ttlMs);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       authenticated: true,
@@ -65,8 +70,7 @@ export async function getSession(
   next: NextFunction
 ): Promise<void> {
   try {
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const rawToken = cookies[env.adminCookieName];
+    const rawToken = extractSessionTokenFromRequest(req);
     const status = await authService.getSessionStatus(rawToken);
     if (!status.authenticated && rawToken) {
       clearAdminSessionCookie(res);
@@ -84,8 +88,7 @@ export async function logout(
   next: NextFunction
 ): Promise<void> {
   try {
-    const cookies = (req.cookies ?? {}) as Record<string, string | undefined>;
-    const rawToken = cookies[env.adminCookieName];
+    const rawToken = extractSessionTokenFromRequest(req);
     await authService.logoutAdmin(rawToken);
     clearAdminSessionCookie(res);
     res.setHeader('Cache-Control', 'no-store');
@@ -126,8 +129,84 @@ export async function changePassword(
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
-      message: 'Contraseña actualizada. Todas las sesiones han sido cerradas.',
+      message: 'Contraseña actualizada. Inicia sesión nuevamente.',
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function forgotPassword(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Correo inválido.',
+      });
+      return;
+    }
+
+    const result = await passwordRecoveryService.requestPasswordRecoveryCode(
+      parsed.data.email
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function verifyResetCode(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const parsed = verifyResetCodeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message || 'Datos de verificación inválidos.',
+      });
+      return;
+    }
+
+    const result = await passwordRecoveryService.verifyPasswordRecoveryCode(
+      parsed.data.email,
+      parsed.data.code
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function resetPassword(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error:
+          parsed.error.issues[0]?.message ||
+          'La nueva contraseña no cumple los requisitos.',
+      });
+      return;
+    }
+
+    const result = await passwordRecoveryService.resetAdminPasswordWithToken(
+      parsed.data
+    );
+    clearAdminSessionCookie(res);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(result);
   } catch (err) {
     next(err);
   }

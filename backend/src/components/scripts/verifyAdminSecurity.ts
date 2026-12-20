@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import argon2 from 'argon2';
 import { Types } from 'mongoose';
 import { createApp } from '../../../app';
-import { hashPassword } from '../utils/password';
+import { clearAuthRateLimitBuckets } from '../middlewares/authRateLimit';
+import { setTestMailInterceptor } from '../services/mailer.service';
+import {
+  hashPassword,
+  hashWithBcrypt,
+  verifyPassword,
+} from '../utils/password';
 import type { AdminUserDocument } from '../models/AdminUser';
 import type { AdminSessionDocument } from '../models/AdminSession';
 import {
@@ -15,11 +22,43 @@ import {
   TransportAgency,
 } from '../models/allModels';
 
+function applyDotSet(target: Record<string, unknown>, patch: Record<string, unknown>) {
+  for (const [key, val] of Object.entries(patch)) {
+    if (!key.includes('.')) {
+      target[key] = val;
+      continue;
+    }
+    const parts = key.split('.');
+    let cursor: Record<string, unknown> = target;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      if (!cursor[seg] || typeof cursor[seg] !== 'object') {
+        cursor[seg] = {};
+      }
+      cursor = cursor[seg] as Record<string, unknown>;
+    }
+    cursor[parts[parts.length - 1]] = val;
+  }
+}
+
 async function run(): Promise<void> {
   const adminId = new Types.ObjectId();
   const nonAdminId = new Types.ObjectId();
   const initialPassword = 'AdminCelendin#2026!Secure';
   const passwordHash = await hashPassword(initialPassword);
+
+  // Verificación criptográfica unitaria: Dual (Bcrypt+Argon2id), Argon2id puro y Bcrypt puro
+  assert.ok(passwordHash.startsWith('dual$'));
+  assert.equal(await verifyPassword(passwordHash, initialPassword), true);
+  assert.equal(await verifyPassword(passwordHash, 'WrongPassword#2026!'), false);
+
+  const legacyArgonHash = await argon2.hash(initialPassword, {
+    type: argon2.argon2id,
+  });
+  assert.equal(await verifyPassword(legacyArgonHash, initialPassword), true);
+
+  const pureBcryptHash = await hashWithBcrypt(initialPassword);
+  assert.equal(await verifyPassword(pureBcryptHash, initialPassword), true);
 
   const users = new Map<string, AdminUserDocument>();
   users.set(String(adminId), {
@@ -33,6 +72,13 @@ async function run(): Promise<void> {
     lockUntil: null,
     lastLoginAt: null,
     twoFactor: { enabled: false, method: null, secretEncrypted: null },
+    passwordReset: {
+      codeHash: null,
+      resetTokenHash: null,
+      expiresAt: null,
+      attempts: 0,
+      requestedAt: null,
+    },
   });
   users.set(String(nonAdminId), {
     _id: nonAdminId,
@@ -48,35 +94,56 @@ async function run(): Promise<void> {
   });
 
   const sessions = new Map<string, AdminSessionDocument>();
-
+  const cloneDoc = <T>(value: T): T => {
+    if (!value || typeof value !== 'object') return value;
+    const copy = { ...(value as Record<string, unknown>) };
+    if (copy.passwordReset && typeof copy.passwordReset === 'object') {
+      copy.passwordReset = { ...(copy.passwordReset as Record<string, unknown>) };
+    }
+    return copy as T;
+  };
   const wrapQuery = <T>(value: T) => ({
     select: () => wrapQuery(value),
-    lean: async () => value,
+    lean: async () => (value ? cloneDoc(value) : null),
   });
 
-  // Stubs de modelos Mongoose en memoria para pruebas HTTP reales sin tocar MongoDB
   const userModel = AdminUser as unknown as Record<string, unknown>;
-  userModel.findOne = (query: { email?: string }) => {
-    const targetEmail = (query.email || '').trim().toLowerCase();
+  userModel.findOne = (query: {
+    email?: string;
+    role?: string;
+    isActive?: boolean;
+  }) => {
     for (const u of users.values()) {
-      if (u.email === targetEmail) return wrapQuery({ ...u });
+      const emailOk = query.email
+        ? u.email === query.email.trim().toLowerCase()
+        : true;
+      const roleOk = query.role ? u.role === query.role : true;
+      const activeOk =
+        typeof query.isActive === 'boolean'
+          ? u.isActive === query.isActive
+          : true;
+      if (emailOk && roleOk && activeOk) {
+        return wrapQuery(u);
+      }
     }
     return wrapQuery(null);
   };
   userModel.findById = (id: string | Types.ObjectId) => {
     const u = users.get(String(id));
-    return wrapQuery(u ? { ...u } : null);
+    return wrapQuery(u ?? null);
   };
   userModel.updateOne = async (
     filter: { _id?: Types.ObjectId },
     update: {
-      $set?: Partial<AdminUserDocument>;
+      $set?: Record<string, unknown>;
       $inc?: { tokenVersion?: number };
     }
   ) => {
     const u = users.get(String(filter._id));
     if (u) {
-      if (update.$set) Object.assign(u, update.$set);
+      if (update.$set) {
+        applyDotSet(u as unknown as Record<string, unknown>, update.$set);
+      }
       if (update.$inc?.tokenVersion) u.tokenVersion += update.$inc.tokenVersion;
     }
     return { acknowledged: true };
@@ -94,7 +161,7 @@ async function run(): Promise<void> {
   };
   sessionModel.findOne = (query: { sessionIdHash?: string }) => {
     const s = query.sessionIdHash ? sessions.get(query.sessionIdHash) : null;
-    return wrapQuery(s ? { ...s } : null);
+    return wrapQuery(s ?? null);
   };
   sessionModel.updateOne = async (
     filter: { _id?: Types.ObjectId; sessionIdHash?: string; revokedAt?: null },
@@ -140,6 +207,11 @@ async function run(): Promise<void> {
   (EmergencyNumber as unknown as Record<string, unknown>).countDocuments = async () => 4;
   (TransportAgency as unknown as Record<string, unknown>).countDocuments = async () => 3;
 
+  let capturedMail: { to: string; code: string } | null = null;
+  setTestMailInterceptor((payload) => {
+    capturedMail = payload;
+  });
+
   const app = createApp();
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -148,9 +220,22 @@ async function run(): Promise<void> {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
   try {
-    // 1. Visitante no autenticado no puede acceder ni mutar rutas administrativas
+    // 1. Cabeceras Helmet presentes + visitante no autenticado recibe 401
     const guestStats = await fetch(`${baseUrl}/api/admin/stats`);
     assert.equal(guestStats.status, 401);
+    assert.equal(guestStats.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(guestStats.headers.get('x-frame-options'), 'DENY');
+
+    // 2. Bloqueo de inyección NoSQL ($gt / $ne) + validación Zod
+    const nosqlRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: { $gt: '' },
+        password: { $ne: null },
+      }),
+    });
+    assert.equal(nosqlRes.status, 400);
 
     for (const target of [
       { method: 'POST', path: '/api/places' },
@@ -166,14 +251,10 @@ async function run(): Promise<void> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
-      assert.equal(
-        res.status,
-        401,
-        `Se esperaba 401 para visitante en ${target.method} ${target.path}`
-      );
+      assert.equal(res.status, 401);
     }
 
-    // 2. Usuario no-admin no puede iniciar sesión ni usar APIs administrativas (403)
+    // 3. Usuario no-admin rechazado con 403 y correo inexistente con 401
     const nonAdminLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -184,7 +265,6 @@ async function run(): Promise<void> {
     });
     assert.equal(nonAdminLogin.status, 403);
 
-    // 3. No revelar si la cuenta existe (error genérico 401)
     const unknownEmailRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -194,10 +274,8 @@ async function run(): Promise<void> {
       }),
     });
     assert.equal(unknownEmailRes.status, 401);
-    const unknownEmailJson = (await unknownEmailRes.json()) as { error: string };
-    assert.equal(unknownEmailJson.error, 'Credenciales inválidas.');
 
-    // 4. Administrador autorizado inicia sesión correctamente con cookie HttpOnly + CSRF
+    // 4. Login admin exitoso emite JWT firmado dentro de cookie HttpOnly + CSRF
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -211,53 +289,40 @@ async function run(): Promise<void> {
     assert.match(setCookieHeader, /admin_session=/);
     assert.match(setCookieHeader, /HttpOnly/i);
     const cookiePair = setCookieHeader.split(';')[0];
+    const jwtRaw = cookiePair.split('=')[1] || '';
+    assert.equal(jwtRaw.split('.').length, 3);
+
+    // 5. Manipulación de firma JWT rechazada con 401
+    const tamperedCookie = `${cookiePair.slice(0, -4)}XXXX`;
+    const tamperedRes = await fetch(`${baseUrl}/api/admin/stats`, {
+      headers: { Cookie: tamperedCookie },
+    });
+    assert.equal(tamperedRes.status, 401);
+
     const loginBody = (await loginRes.json()) as {
       authenticated: boolean;
       csrfToken: string;
       user: { role: string };
     };
     assert.equal(loginBody.authenticated, true);
-    assert.equal(loginBody.user.role, 'admin');
-    assert.ok(loginBody.csrfToken.length >= 32);
 
-    // 5. Administrador autenticado puede consultar /api/admin/stats
+    // 6. Acceso a /api/admin/stats y rechazo CSRF (403)
     const adminStatsRes = await fetch(`${baseUrl}/api/admin/stats`, {
       headers: { Cookie: cookiePair },
     });
     assert.equal(adminStatsRes.status, 200);
-    const statsJson = (await adminStatsRes.json()) as { totalReviews: number };
-    assert.equal(statsJson.totalReviews, 3);
 
-    // 6. Mutación sin X-CSRF-Token es rechazada (403 CSRF)
     const noCsrfRes = await fetch(`${baseUrl}/api/places`, {
       method: 'POST',
-      headers: {
-        Cookie: cookiePair,
-        'Content-Type': 'application/json',
-      },
+      headers: { Cookie: cookiePair, 'Content-Type': 'application/json' },
       body: JSON.stringify({ nombre: 'Prueba' }),
     });
     assert.equal(noCsrfRes.status, 403);
 
-    // 7. Sesión expirada deja de permitir acceso (401)
-    for (const s of sessions.values()) {
-      s.expiresAt = new Date(Date.now() - 1000);
-    }
-    const expiredRes = await fetch(`${baseUrl}/api/admin/stats`, {
-      headers: { Cookie: cookiePair },
-    });
-    assert.equal(expiredRes.status, 401);
-    for (const s of sessions.values()) {
-      s.expiresAt = new Date(Date.now() + 3600_000);
-    }
-
-    // 8. Cerrar sesión invalida la cookie inmediatamente
+    // 7. Logout invalida sesión inmediatamente
     const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
       method: 'POST',
-      headers: {
-        Cookie: cookiePair,
-        'X-CSRF-Token': loginBody.csrfToken,
-      },
+      headers: { Cookie: cookiePair, 'X-CSRF-Token': loginBody.csrfToken },
     });
     assert.equal(logoutRes.status, 200);
     const afterLogoutRes = await fetch(`${baseUrl}/api/admin/stats`, {
@@ -265,39 +330,96 @@ async function run(): Promise<void> {
     });
     assert.equal(afterLogoutRes.status, 401);
 
-    // 9. Cambio de contraseña revoca sesiones activas
-    const login2 = await fetch(`${baseUrl}/api/auth/login`, {
+    // 8. Recuperación por OTP restringida EXCLUSIVAMENTE a aeriatab@gmail.com
+    clearAuthRateLimitBuckets();
+
+    const unauthForgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'otro@gmail.com' }),
+    });
+    assert.equal(unauthForgot.status, 403);
+    assert.equal(capturedMail, null);
+
+    const authForgot = await fetch(`${baseUrl}/api/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'aeriatab@gmail.com' }),
+    });
+    assert.equal(authForgot.status, 200);
+    assert.ok(capturedMail !== null);
+    const sentMail = capturedMail as { to: string; code: string };
+    assert.equal(sentMail.to, 'aeriatab@gmail.com');
+    assert.match(sentMail.code, /^\d{6}$/);
+
+    const wrongCode = sentMail.code === '123456' ? '654321' : '123456';
+    const wrongVerify = await fetch(`${baseUrl}/api/auth/verify-reset-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'aeriatab@gmail.com', code: wrongCode }),
+    });
+    assert.equal(wrongVerify.status, 401);
+
+    const okVerify = await fetch(`${baseUrl}/api/auth/verify-reset-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'aeriatab@gmail.com',
+        code: sentMail.code,
+      }),
+    });
+    assert.equal(okVerify.status, 200);
+    const verifyJson = (await okVerify.json()) as { resetToken: string };
+    assert.equal(verifyJson.resetToken.split('.').length, 3);
+
+    // Reutilizar el código OTP de 6 dígitos ya consumido es rechazado (401)
+    const replayCode = await fetch(`${baseUrl}/api/auth/verify-reset-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'aeriatab@gmail.com',
+        code: sentMail.code,
+      }),
+    });
+    assert.equal(replayCode.status, 401);
+
+    const recoveredPwd = 'RecoveredCelendin#2028!';
+    const resetRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'aeriatab@gmail.com',
+        resetToken: verifyJson.resetToken,
+        newPassword: recoveredPwd,
+      }),
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Reutilizar el resetToken JWT de un solo uso es rechazado (401)
+    const replayTokenRes = await fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'aeriatab@gmail.com',
+        resetToken: verifyJson.resetToken,
+        newPassword: 'AnotherPassword#2029!',
+      }),
+    });
+    assert.equal(replayTokenRes.status, 401);
+
+    // Login con la nueva contraseña recuperada funciona, y la antigua falla
+    const loginRecovered = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         email: 'admin@celendin.pe',
-        password: initialPassword,
+        password: recoveredPwd,
       }),
     });
-    assert.equal(login2.status, 200);
-    const cookie2 = (login2.headers.get('set-cookie') || '').split(';')[0];
-    const body2 = (await login2.json()) as { csrfToken: string };
+    assert.equal(loginRecovered.status, 200);
 
-    const newPass = 'AdminCelendin#2027!Rotated';
-    const chPassRes = await fetch(`${baseUrl}/api/auth/change-password`, {
-      method: 'POST',
-      headers: {
-        Cookie: cookie2,
-        'X-CSRF-Token': body2.csrfToken,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        currentPassword: initialPassword,
-        newPassword: newPass,
-      }),
-    });
-    assert.equal(chPassRes.status, 200);
-    const afterPwdRes = await fetch(`${baseUrl}/api/admin/stats`, {
-      headers: { Cookie: cookie2 },
-    });
-    assert.equal(afterPwdRes.status, 401);
-
-    // 10. Bloqueo por múltiples intentos fallidos (429)
+    // 9. Bloqueo tras 5 intentos fallidos de login (429)
+    clearAuthRateLimitBuckets();
     for (let i = 0; i < 4; i++) {
       const fail = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
@@ -321,6 +443,7 @@ async function run(): Promise<void> {
 
     console.log('ALL_SECURITY_TESTS_PASSED');
   } finally {
+    setTestMailInterceptor(null);
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }

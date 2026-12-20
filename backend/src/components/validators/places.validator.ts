@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type {
   CreatePlaceDTO,
   CreatePlaceReviewDTO,
@@ -8,94 +9,54 @@ import type {
 } from '@shared/types';
 import { LIMITS } from '../constants/limits';
 import { MESSAGES } from '../constants/messages';
+import { extractCoordsFromText, sanitizeCoord } from '../utils/geo';
 import { cleanText, slugifyId } from '../utils/helpers';
 
-function sanitizeCoord(
-  value: unknown,
-  min: number,
-  max: number
-): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined;
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < min || num > max) return undefined;
-  return Number(num.toFixed(6));
-}
+const placeTipSchema = z
+  .object({
+    llevar: z.string().optional(),
+    mejorHorario: z.string().optional(),
+    dificultad: z.string().optional(),
+  })
+  .passthrough();
 
-const OLC_ALPHABET = '23456789CFGHJMPQRVWX';
+const placeInputSchema = z
+  .object({
+    id: z.string().optional(),
+    nombre: z.string().optional(),
+    ubicacion: z.string().optional(),
+    direccionCorta: z.string().optional(),
+    distancia: z.string().optional(),
+    distanciaCorta: z.string().optional(),
+    distanciaGrid: z.string().optional(),
+    altitudTexto: z.string().optional(),
+    categoria: z.string().optional(),
+    categoriaFiltro: z.string().optional(),
+    precioTexto: z.string().optional(),
+    etiquetaDestacado: z.string().optional(),
+    horario: z.string().optional(),
+    tiempoEstimado: z.string().optional(),
+    tips: placeTipSchema.optional(),
+    desc: z.string().optional(),
+    historia: z.string().optional(),
+    actividades: z.string().optional(),
+    imagen: z.string().optional(),
+    mapEmbedUrl: z.string().optional(),
+    lat: z.union([z.number(), z.string()]).optional(),
+    lng: z.union([z.number(), z.string()]).optional(),
+    mapsQuery: z.string().optional(),
+    esExperienciaHoy: z.union([z.boolean(), z.string()]).optional(),
+  })
+  .passthrough();
 
-function decodeCelendinPlusCode(raw: string): { lat?: number; lng?: number } {
-  const match = raw
-    .toUpperCase()
-    .match(/\b([23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,4})\b/);
-  if (!match) return {};
-  let code = match[1];
-  const plusIdx = code.indexOf('+');
-  const recovered = plusIdx < 8;
-  if (recovered) {
-    code = '6753'.slice(0, 8 - plusIdx) + code;
-  }
-  const clean = code.replace('+', '');
-  if (clean.length < 10) return {};
-  let lat = -90;
-  let lng = -180;
-  let res = 20;
-  for (let i = 0; i < 10; i += 2) {
-    const vLat = OLC_ALPHABET.indexOf(clean[i]);
-    const vLng = OLC_ALPHABET.indexOf(clean[i + 1]);
-    if (vLat < 0 || vLng < 0) return {};
-    lat += vLat * res;
-    lng += vLng * res;
-    res /= 20;
-  }
-  lat += res * 10;
-  lng += res * 10;
-  if (recovered) {
-    if (lat - -6.86543 > 0.5) lat -= 1;
-    else if (-6.86543 - lat > 0.5) lat += 1;
-    if (lng - -78.14547 > 0.5) lng -= 1;
-    else if (-78.14547 - lng > 0.5) lng += 1;
-  }
-  return {
-    lat: sanitizeCoord(lat, -90, 90),
-    lng: sanitizeCoord(lng, -180, 180),
-  };
-}
-
-export function extractCoordsFromText(
-  raw?: string
-): { lat?: number; lng?: number } {
-  if (!raw || typeof raw !== 'string') return {};
-  const text = raw.replace(/%2C/gi, ',');
-  const pb2d3d = text.match(/!2d(-?\d+\.\d+)!3d(-?\d+\.\d+)/);
-  if (pb2d3d) {
-    return {
-      lat: sanitizeCoord(pb2d3d[2], -90, 90),
-      lng: sanitizeCoord(pb2d3d[1], -180, 180),
-    };
-  }
-  const pb3d4d = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
-  if (pb3d4d) {
-    return {
-      lat: sanitizeCoord(pb3d4d[1], -90, 90),
-      lng: sanitizeCoord(pb3d4d[2], -180, 180),
-    };
-  }
-  const atPair = text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (atPair) {
-    return {
-      lat: sanitizeCoord(atPair[1], -90, 90),
-      lng: sanitizeCoord(atPair[2], -180, 180),
-    };
-  }
-  const pair = text.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
-  if (pair) {
-    return {
-      lat: sanitizeCoord(pair[1], -90, 90),
-      lng: sanitizeCoord(pair[2], -180, 180),
-    };
-  }
-  return decodeCelendinPlusCode(text);
-}
+const placeReviewSchema = z
+  .object({
+    rating: z.coerce.number().min(1).max(5).optional(),
+    comentario: z.string().optional(),
+    autor: z.string().optional(),
+    deviceId: z.string().optional(),
+  })
+  .passthrough();
 
 export interface FormattedReviewResult {
   rating: number;
@@ -104,15 +65,14 @@ export interface FormattedReviewResult {
 }
 
 export function formatReviewInput(
-  body: Partial<CreatePlaceReviewDTO> = {}
+  rawBody: Partial<CreatePlaceReviewDTO> = {}
 ): FormattedReviewResult {
-  const rating = Math.min(
-    5,
-    Math.max(1, Math.round(Number(body?.rating) || 5))
-  );
-  const deviceId = cleanText(body?.deviceId || '', 64);
-  const autor = cleanText(body?.autor || 'Viajero Explorador', 35);
-  const comentario = cleanText(body?.comentario || '', 180);
+  const parsed = placeReviewSchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
+  const rating = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
+  const deviceId = cleanText(body.deviceId || '', 64);
+  const autor = cleanText(body.autor || 'Viajero Explorador', 35);
+  const comentario = cleanText(body.comentario || '', 180);
   return {
     rating,
     deviceId,
@@ -128,9 +88,14 @@ export function formatReviewInput(
 }
 
 export function validateAndSanitizePlaceCreate(
-  body: Partial<CreatePlaceDTO> = {},
+  rawBody: Partial<CreatePlaceDTO> = {},
   count = 0
 ): { error?: string; data?: PlaceDTO } {
+  const parsed = placeInputSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return { error: MESSAGES.PLACE_REQUIRED };
+  }
+  const body = parsed.data;
   const nombre = cleanText(body.nombre, 80);
   const ubicacion = cleanText(body.ubicacion, 120);
   const categoria = cleanText(body.categoria || 'Naturaleza', 30);
@@ -159,17 +124,12 @@ export function validateAndSanitizePlaceCreate(
   const horario =
     cleanText(body.horario || '8:00 am – 5:00 pm', 80) || '8:00 am – 5:00 pm';
   const tiempoEstimado = cleanText(body.tiempoEstimado || horario, 80);
-  const historia = cleanText(body.historia, 450);
-  const actividades = cleanText(body.actividades, 300);
-  const imagen = cleanText(body.imagen, LIMITS.MAX_IMAGE_URL_LENGTH);
   const mapsQuery = cleanText(
     body.mapsQuery || `${nombre}, ${ubicacion}, Celendín, Cajamarca, Perú`,
     160
   );
   const mapEmbedUrl = cleanText(body.mapEmbedUrl, 600);
   const parsedCoords = extractCoordsFromText(mapEmbedUrl || mapsQuery);
-  const lat = sanitizeCoord(body.lat, -90, 90) ?? parsedCoords.lat;
-  const lng = sanitizeCoord(body.lng, -180, 180) ?? parsedCoords.lng;
 
   return {
     data: {
@@ -205,15 +165,16 @@ export function validateAndSanitizePlaceCreate(
       },
       resenas: [],
       desc,
-      historia,
-      actividades,
-      imagen,
+      historia: cleanText(body.historia, 450),
+      actividades: cleanText(body.actividades, 300),
+      imagen: cleanText(body.imagen, LIMITS.MAX_IMAGE_URL_LENGTH),
       mapEmbedUrl,
-      lat,
-      lng,
+      lat: sanitizeCoord(body.lat, -90, 90) ?? parsedCoords.lat,
+      lng: sanitizeCoord(body.lng, -180, 180) ?? parsedCoords.lng,
       mapsQuery,
       defaultSaved: false,
-      esExperienciaHoy: Boolean(body.esExperienciaHoy),
+      esExperienciaHoy:
+        body.esExperienciaHoy === true || body.esExperienciaHoy === 'true',
       orden: count + 1,
     },
   };
@@ -244,11 +205,14 @@ export interface PlaceUpdateFields {
 }
 
 export function sanitizePlaceUpdate(
-  body: Omit<UpdatePlaceDTO, 'esExperienciaHoy'> & {
+  rawBody: Omit<UpdatePlaceDTO, 'esExperienciaHoy'> & {
     esExperienciaHoy?: boolean | string;
   } = {}
 ): PlaceUpdateFields {
+  const parsed = placeInputSchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
   const updates: PlaceUpdateFields = {};
+
   if (typeof body.nombre === 'string' && body.nombre.trim()) {
     updates.nombre = body.nombre.trim().slice(0, 80);
     updates.mapsLabel = `Google Maps: ${updates.nombre}`.slice(0, 70);
@@ -296,18 +260,20 @@ export function sanitizePlaceUpdate(
   if (typeof body.mapsQuery === 'string') {
     updates.mapsQuery = body.mapsQuery.trim().slice(0, 160);
   }
+
   const latVal = sanitizeCoord(body.lat, -90, 90);
   const lngVal = sanitizeCoord(body.lng, -180, 180);
   if (latVal !== undefined && lngVal !== undefined) {
     updates.lat = latVal;
     updates.lng = lngVal;
   } else if (typeof body.mapEmbedUrl === 'string' && body.mapEmbedUrl.trim()) {
-    const parsed = extractCoordsFromText(body.mapEmbedUrl);
-    if (parsed.lat !== undefined && parsed.lng !== undefined) {
-      updates.lat = parsed.lat;
-      updates.lng = parsed.lng;
+    const parsedCoords = extractCoordsFromText(body.mapEmbedUrl);
+    if (parsedCoords.lat !== undefined && parsedCoords.lng !== undefined) {
+      updates.lat = parsedCoords.lat;
+      updates.lng = parsedCoords.lng;
     }
   }
+
   if (body.esExperienciaHoy !== undefined) {
     updates.esExperienciaHoy =
       body.esExperienciaHoy === true || body.esExperienciaHoy === 'true';

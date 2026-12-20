@@ -1,27 +1,33 @@
 import express, { type Express } from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
 import { env } from './src/components/config/env';
 import apiRoutes from './src/components/routes/api.routes';
 import { errorHandler } from './src/components/middlewares/errorHandler';
+import { sanitizeRequest } from './src/components/middlewares/sanitizeRequest';
 import { HttpError } from './src/components/utils/httpError';
+
+const LOCAL_ORIGIN_REGEX =
+  /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i;
 
 export function createApp(): Express {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    next();
-  });
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      frameguard: { action: 'deny' },
+      referrerPolicy: { policy: 'no-referrer' },
+    })
+  );
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Permite clientes nativos móviles (sin header Origin)
         if (!origin) {
           callback(null, true);
           return;
@@ -30,7 +36,7 @@ export function createApp(): Express {
           callback(null, true);
           return;
         }
-        if (!env.isProduction && /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i.test(origin)) {
+        if (!env.isProduction && LOCAL_ORIGIN_REGEX.test(origin)) {
           callback(null, true);
           return;
         }
@@ -38,12 +44,13 @@ export function createApp(): Express {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+      allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Authorization'],
     })
   );
 
   app.use(cookieParser());
   app.use(express.json({ limit: env.jsonBodyLimit }));
+  app.use(sanitizeRequest);
 
   app.use('/api', apiRoutes);
   app.use(errorHandler);

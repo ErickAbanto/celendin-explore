@@ -14,7 +14,6 @@ export const PLACE_CATEGORIES: readonly string[] = [
   'Cataratas',
   'Cultura',
   'Arqueología',
-  'Artesanía',
   'Aventura',
 ];
 
@@ -44,11 +43,11 @@ export const TRANSPORT_TYPES: readonly { key: TransportType; label: string }[] =
 export const ROUTE_TABS: readonly {
   key: AdminTab;
   label: string;
-  icon: 'location-outline' | 'restaurant-outline' | 'person-outline';
+  icon: 'location-outline' | 'restaurant-outline' | 'settings-outline';
 }[] = [
   { key: 'places', label: 'Lugares', icon: 'location-outline' },
   { key: 'directory', label: 'Directorio', icon: 'restaurant-outline' },
-  { key: 'perfil', label: 'Ajustes', icon: 'person-outline' },
+  { key: 'perfil', label: 'Ajustes', icon: 'settings-outline' },
 ];
 
 export const IMAGE_URL_REGEX = /^https?:\/\/\S+$/i;

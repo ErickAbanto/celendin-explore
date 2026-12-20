@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type {
   CreateEmergencyNumberDTO,
   CreateHomeBannerDTO,
@@ -8,7 +9,35 @@ import type {
 import { HOME_DESTINATIONS, TRANSPORT_TYPES } from '../constants/enums';
 import { cleanText } from '../utils/helpers';
 
-export function sanitizeBanner(body: Partial<CreateHomeBannerDTO> = {}) {
+const bannerSchema = z
+  .object({
+    etiqueta: z.string().optional(),
+    titulo: z.string().optional(),
+    subtitulo: z.string().optional(),
+    destino: z.string().optional(),
+  })
+  .passthrough();
+
+const emergencySchema = z
+  .object({
+    titulo: z.string().optional(),
+    numero: z.string().optional(),
+    detalle: z.string().optional(),
+  })
+  .passthrough();
+
+const transportSchema = z
+  .object({
+    tipo: z.string().optional(),
+    empresa: z.string().optional(),
+    ruta: z.string().optional(),
+    terminal: z.string().optional(),
+  })
+  .passthrough();
+
+export function sanitizeBanner(rawBody: Partial<CreateHomeBannerDTO> = {}) {
+  const parsed = bannerSchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
   const destino: HomeDestination = HOME_DESTINATIONS.includes(
     body.destino as HomeDestination
   )
@@ -24,8 +53,10 @@ export function sanitizeBanner(body: Partial<CreateHomeBannerDTO> = {}) {
 }
 
 export function sanitizeEmergency(
-  body: Partial<CreateEmergencyNumberDTO> = {}
+  rawBody: Partial<CreateEmergencyNumberDTO> = {}
 ) {
+  const parsed = emergencySchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
   const numero = cleanText(body.numero, 25);
   return {
     titulo: cleanText(body.titulo, 80),
@@ -37,8 +68,10 @@ export function sanitizeEmergency(
 }
 
 export function sanitizeTransport(
-  body: Partial<CreateTransportAgencyDTO> = {}
+  rawBody: Partial<CreateTransportAgencyDTO> = {}
 ) {
+  const parsed = transportSchema.safeParse(rawBody);
+  const body = parsed.success ? parsed.data : {};
   const tipo: TransportType = TRANSPORT_TYPES.includes(
     body.tipo as TransportType
   )

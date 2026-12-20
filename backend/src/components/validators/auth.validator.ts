@@ -12,14 +12,16 @@ export const strongPasswordSchema = z
     'La contraseña debe incluir mayúsculas, minúsculas, números y símbolos.'
   );
 
+const emailFieldSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email('Ingresa un correo electrónico válido.')
+  .max(120);
+
 export const loginSchema = z
   .object({
-    email: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .email('Ingresa un correo electrónico válido.')
-      .max(120),
+    email: emailFieldSchema,
     password: z
       .string()
       .min(1, 'Ingresa tu contraseña.')
@@ -44,7 +46,35 @@ export const changePasswordSchema = z
 
 export const bootstrapAdminSchema = z
   .object({
-    email: z.string().trim().toLowerCase().email().max(120),
+    email: emailFieldSchema,
     password: strongPasswordSchema,
+  })
+  .strict();
+
+export const forgotPasswordSchema = z
+  .object({
+    email: emailFieldSchema,
+  })
+  .strict();
+
+export const verifyResetCodeSchema = z
+  .object({
+    email: emailFieldSchema,
+    code: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'El código de verificación debe tener 6 dígitos.'),
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    email: emailFieldSchema,
+    resetToken: z
+      .string()
+      .trim()
+      .min(32, 'Token de recuperación inválido.')
+      .max(1024),
+    newPassword: strongPasswordSchema,
   })
   .strict();

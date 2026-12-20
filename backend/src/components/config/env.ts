@@ -8,6 +8,8 @@ dns.setServers(['8.8.8.8', '1.1.1.1']);
 
 export type CookieSameSite = 'strict' | 'lax' | 'none';
 
+const AUTHORIZED_OWNER_EMAIL = 'aeriatab@gmail.com';
+
 export interface EnvConfig {
   readonly nodeEnv: string;
   readonly isProduction: boolean;
@@ -21,6 +23,14 @@ export interface EnvConfig {
   readonly sessionSecret: string;
   readonly adminBootstrapEmail: string;
   readonly adminBootstrapPassword: string;
+  readonly adminRecoveryEmail: string;
+  readonly smtpHost: string;
+  readonly smtpPort: number;
+  readonly smtpUser: string;
+  readonly smtpPass: string;
+  readonly smtpFrom: string;
+  readonly resendApiKey: string;
+  readonly brevoApiKey: string;
 }
 
 const rawPort = Number(process.env.PORT);
@@ -45,6 +55,7 @@ const defaultDevOrigins = [
   'http://127.0.0.1:8081',
   'http://127.0.0.1:19006',
 ];
+const defaultProdOrigins = ['https://celendin-explore.onrender.com'];
 
 const rawSameSite = (process.env.COOKIE_SAMESITE ?? '').trim().toLowerCase();
 const cookieSameSite: CookieSameSite =
@@ -54,13 +65,21 @@ const cookieSameSite: CookieSameSite =
     ? 'none'
     : 'lax';
 
+const rawSmtpPort = Number(process.env.SMTP_PORT);
+const smtpUser = (process.env.SMTP_USER ?? AUTHORIZED_OWNER_EMAIL).trim();
+
 export const env: EnvConfig = {
   nodeEnv,
   isProduction,
   port: Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 3000,
   mongodbUri: process.env.MONGODB_URI ?? '',
   jsonBodyLimit: '5mb',
-  corsOrigins: rawOrigins.length > 0 ? rawOrigins : isProduction ? [] : defaultDevOrigins,
+  corsOrigins:
+    rawOrigins.length > 0
+      ? rawOrigins
+      : isProduction
+      ? defaultProdOrigins
+      : defaultDevOrigins,
   adminCookieName: 'admin_session',
   sessionTtlMs: sessionTtlMinutes * 60 * 1000,
   cookieSameSite,
@@ -69,4 +88,12 @@ export const env: EnvConfig = {
     crypto.randomBytes(32).toString('hex'),
   adminBootstrapEmail: (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
   adminBootstrapPassword: process.env.ADMIN_PASSWORD ?? '',
+  adminRecoveryEmail: AUTHORIZED_OWNER_EMAIL,
+  smtpHost: (process.env.SMTP_HOST ?? 'smtp.gmail.com').trim(),
+  smtpPort: Number.isFinite(rawSmtpPort) && rawSmtpPort > 0 ? rawSmtpPort : 465,
+  smtpUser,
+  smtpPass: (process.env.SMTP_PASS ?? '').replace(/\s+/g, ''),
+  smtpFrom: (process.env.SMTP_FROM ?? smtpUser).trim(),
+  resendApiKey: (process.env.RESEND_API_KEY ?? '').trim(),
+  brevoApiKey: (process.env.BREVO_API_KEY ?? '').trim(),
 };

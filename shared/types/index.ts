@@ -272,6 +272,27 @@ export interface AdminChangePasswordRequestDTO {
   newPassword: string;
 }
 
+export interface AdminForgotPasswordRequestDTO {
+  email: string;
+}
+
+export interface AdminVerifyResetCodeRequestDTO {
+  email: string;
+  code: string;
+}
+
+export interface AdminVerifyResetCodeResponseDTO {
+  ok: true;
+  resetToken: string;
+  message: string;
+}
+
+export interface AdminResetPasswordRequestDTO {
+  email: string;
+  resetToken: string;
+  newPassword: string;
+}
+
 export interface AdminStatsDTO {
   placesCount: number;
   directoryCount: number;

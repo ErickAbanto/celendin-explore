@@ -1,9 +1,13 @@
 import type {
   AdminChangePasswordRequestDTO,
+  AdminForgotPasswordRequestDTO,
   AdminLoginRequestDTO,
   AdminLoginResponseDTO,
+  AdminResetPasswordRequestDTO,
   AdminSessionStatusDTO,
   AdminStatsDTO,
+  AdminVerifyResetCodeRequestDTO,
+  AdminVerifyResetCodeResponseDTO,
   CreateDirectoryItemDTO,
   CreateEmergencyNumberDTO,
   CreateHomeBannerDTO,
@@ -89,8 +93,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       const errorMsg = payload?.error || `HTTP ${res.status}`;
       if (
         (res.status === 401 || res.status === 403) &&
-        path !== '/auth/login' &&
-        path !== '/auth/session'
+        !path.startsWith('/auth/')
       ) {
         csrfTokenInMemory = null;
         onAuthFailureListener?.(res.status, errorMsg);
@@ -145,6 +148,30 @@ export const authApi = {
   },
   getAdminStats: (): Promise<AdminStatsDTO> =>
     request<AdminStatsDTO>('/admin/stats'),
+  forgotPassword: (
+    payload: AdminForgotPasswordRequestDTO
+  ): Promise<{ ok: true; message: string }> =>
+    request<{ ok: true; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  verifyResetCode: (
+    payload: AdminVerifyResetCodeRequestDTO
+  ): Promise<AdminVerifyResetCodeResponseDTO> =>
+    request<AdminVerifyResetCodeResponseDTO>('/auth/verify-reset-code', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resetPassword: (
+    payload: AdminResetPasswordRequestDTO
+  ): Promise<{ ok: true; loginEmail: string; message: string }> =>
+    request<{ ok: true; loginEmail: string; message: string }>(
+      '/auth/reset-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
 };
 
 export const getPlaces = (): Promise<PlaceDTO[]> => request<PlaceDTO[]>('/places');
