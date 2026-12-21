@@ -115,7 +115,7 @@ export function classifyCelendinWeather({
 
   if (code === 1 || code === 2 || cloudCover >= 25) {
     return {
-      desc: 'Parcialmente nublado',
+      desc: 'Parcial/Nublado',
       detailEs: `Cielo parcialmente nublado en Celendín (${cloudCover}% nubosidad)`,
       detailEn: `Partly cloudy sky in Celendín (${cloudCover}% cloud cover)`,
       icon: isDay === 0 ? 'cloudy-night' : 'partly-sunny',
