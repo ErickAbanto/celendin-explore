@@ -7,6 +7,7 @@ import {
   clearInMemoryCsrfToken,
   setAuthFailureListener,
 } from '../../services/api';
+import type { AdminStatusNotice } from './AdminStatusOverlay';
 import type { AdminSessionUserDTO, AdminStatsDTO } from '@shared/types';
 
 const ADMIN_REMEMBER_KEY = '@celendin_explore_admin_remember_v1';
@@ -36,14 +37,35 @@ export function useAdminAuth({
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [statusNotice, setStatusNotice] = useState<AdminStatusNotice | null>(
+    null
+  );
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const isUnlocked = authState === 'authenticated';
   const isUnlockedRef = useRef(false);
   isUnlockedRef.current = isUnlocked;
   const wasVisibleRef = useRef(false);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onModalResetRef = useRef(onModalReset);
   onModalResetRef.current = onModalReset;
+
+  const showStatusNotice = useCallback(
+    (notice: AdminStatusNotice, durationMs = 4000) => {
+      setStatusNotice(notice);
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      noticeTimerRef.current = setTimeout(() => {
+        setStatusNotice(null);
+      }, durationMs);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!adminVisible) {
@@ -58,6 +80,8 @@ export function useAdminAuth({
     setPasswordInput('');
     setShowPassword(false);
     setAuthError('');
+    setStatusNotice(null);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     onModalResetRef.current();
 
     setAuthFailureListener((status, message) => {
@@ -100,6 +124,12 @@ export function useAdminAuth({
         if (status.authenticated && status.user?.role === 'admin') {
           setAdminUser(status.user);
           setAuthState('authenticated');
+          showStatusNotice({
+            type: 'welcome',
+            title: '¡Bienvenido al Panel de Administrador!',
+            subtitle:
+              'Celendín Explore · Ya puedes gestionar lugares, directorio y ajustes.',
+          });
           const stats = await authApi.getAdminStats().catch(() => null);
           if (!cancelled && stats) setAdminStats(stats);
         } else {
@@ -145,6 +175,12 @@ export function useAdminAuth({
       setAdminUser(res.user);
       setAuthState('authenticated');
       setPasswordInput('');
+      showStatusNotice({
+        type: 'welcome',
+        title: '¡Bienvenido al Panel de Administrador!',
+        subtitle:
+          'Celendín Explore · Acceso autorizado para gestionar la aplicación.',
+      });
       if (rememberMe) {
         void AsyncStorage.setItem(
           ADMIN_REMEMBER_KEY,
@@ -168,29 +204,44 @@ export function useAdminAuth({
     }
   };
 
-  const handleLogoutAdmin = useCallback(async () => {
-    try {
-      await authApi.logout();
-    } catch {
-      // Limpia estado local igualmente
-    } finally {
-      isUnlockedRef.current = false;
-      clearInMemoryCsrfToken();
-      setAdminUser(null);
-      setAdminStats(null);
-      if (!rememberMe) {
-        setEmailInput('');
-        void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(() => undefined);
+  const handleLogoutAdmin = useCallback(
+    async (silent = false) => {
+      try {
+        await authApi.logout();
+      } catch {
+        // Limpia estado local igualmente
+      } finally {
+        isUnlockedRef.current = false;
+        clearInMemoryCsrfToken();
+        setAdminUser(null);
+        setAdminStats(null);
+        if (!rememberMe) {
+          setEmailInput('');
+          void AsyncStorage.removeItem(ADMIN_REMEMBER_KEY).catch(
+            () => undefined
+          );
+        }
+        setPasswordInput('');
+        setAuthError('');
+        setAuthState('unauthenticated');
+        if (silent) {
+          setStatusNotice(null);
+        } else {
+          showStatusNotice({
+            type: 'logout',
+            title: 'Sesión cerrada exitosamente',
+            subtitle:
+              'Tu sesión administrativa en Celendín Explore se cerró de forma segura.',
+          });
+        }
       }
-      setPasswordInput('');
-      setAuthError('');
-      setAuthState('unauthenticated');
-    }
-  }, [rememberMe]);
+    },
+    [rememberMe, showStatusNotice]
+  );
 
   const handleClosePanel = useCallback(() => {
     if (isUnlockedRef.current && !rememberMe) {
-      void handleLogoutAdmin();
+      void handleLogoutAdmin(true);
     }
     setAdminVisible(false);
   }, [handleLogoutAdmin, rememberMe, setAdminVisible]);
@@ -203,7 +254,7 @@ export function useAdminAuth({
     if (wasVisibleRef.current) {
       wasVisibleRef.current = false;
       if (isUnlockedRef.current && !rememberMe) {
-        void handleLogoutAdmin();
+        void handleLogoutAdmin(true);
       }
     }
   }, [adminVisible, handleLogoutAdmin, rememberMe]);
@@ -243,6 +294,8 @@ export function useAdminAuth({
     setRememberMe,
     authError,
     setAuthError,
+    statusNotice,
+    setStatusNotice,
     authSubmitting,
     handleLoginAdmin,
     handleLogoutAdmin,

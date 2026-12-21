@@ -28,6 +28,7 @@ import AdminPinLock from './admin/AdminPinLock';
 import AdminEntityList from './admin/AdminEntityList';
 import AdminEntityDetail from './admin/AdminEntityDetail';
 import AdminImagePicker from './admin/AdminImagePicker';
+import AdminStatusOverlay from './admin/AdminStatusOverlay';
 import { useAdminAuth } from './admin/useAdminAuth';
 import { useAdminEntityForm } from './admin/useAdminEntityForm';
 import PlaceForm from './admin/forms/PlaceForm';
@@ -413,6 +414,11 @@ export default function AdminPanelModal() {
             </View>
           )}
         </KeyboardAvoidingView>
+        <AdminStatusOverlay
+          notice={auth.statusNotice}
+          colors={C}
+          onDismiss={() => auth.setStatusNotice(null)}
+        />
         <SafeAreaView
           edges={['bottom']}
           style={{ backgroundColor: C.background }}
