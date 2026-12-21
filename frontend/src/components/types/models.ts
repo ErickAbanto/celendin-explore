@@ -74,6 +74,14 @@ export interface WeatherClassification {
   iconColor: string;
 }
 
+export interface WeatherForecastDay {
+  date: string;
+  tempMax: number;
+  tempMin: number;
+  icon: WeatherIconName;
+  iconColor: string;
+}
+
 export interface WeatherData extends WeatherClassification {
   temp: number;
   tempMax: number;
@@ -90,6 +98,7 @@ export interface WeatherData extends WeatherClassification {
   locationLabel?: string;
   usingUserLocation?: boolean;
   isPending?: boolean;
+  forecast?: WeatherForecastDay[];
 }
 
 export type SearchKind = 'place' | 'directory' | 'transport' | 'emergency';

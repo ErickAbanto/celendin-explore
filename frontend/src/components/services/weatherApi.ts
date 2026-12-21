@@ -15,7 +15,7 @@ export function buildOpenMeteoUrl(
     4
   )}&longitude=${longitude.toFixed(
     4
-  )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&hourly=precipitation_probability,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto`;
+  )}&models=ecmwf_ifs025&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&hourly=precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=5&timezone=auto`;
 }
 
 export const DEFAULT_CELENDIN_WEATHER: WeatherData = {
@@ -158,6 +158,8 @@ interface OpenMeteoResponse {
     weather_code?: number[];
   };
   daily?: {
+    time?: string[];
+    weather_code?: number[];
     temperature_2m_max?: number[];
     temperature_2m_min?: number[];
   };
@@ -173,6 +175,7 @@ interface WttrResponse {
     windspeedKmph?: string;
   }>;
   weather?: Array<{
+    date?: string;
     maxtempC?: string;
     mintempC?: string;
   }>;
@@ -235,16 +238,33 @@ export async function fetchCelendinWeatherData(
       nextHourCode,
     });
 
-    const maxArr = data?.daily?.temperature_2m_max;
-    const minArr = data?.daily?.temperature_2m_min;
+    const maxArr = data?.daily?.temperature_2m_max || [];
+    const minArr = data?.daily?.temperature_2m_min || [];
+    const dailyTimes = data?.daily?.time || [];
+    const dailyCodes = data?.daily?.weather_code || [];
     const tempMax =
-      Array.isArray(maxArr) && maxArr.length > 0
-        ? Math.round(Number(maxArr[0]))
-        : 18;
+      maxArr.length > 0 ? Math.round(Number(maxArr[0])) : 18;
     const tempMin =
-      Array.isArray(minArr) && minArr.length > 0
-        ? Math.round(Number(minArr[0]))
-        : 7;
+      minArr.length > 0 ? Math.round(Number(minArr[0])) : 7;
+
+    const forecast = dailyTimes.slice(0, 5).map((dateStr, idx) => {
+      const dayCode = Number(dailyCodes[idx] ?? cur.weather_code ?? 2);
+      const dayClass = classifyCelendinWeather({
+        code: dayCode,
+        isDay: 1,
+        precipitation: 0,
+        cloudCover: 50,
+        nextHourRainProb: 0,
+        nextHourCode: dayCode,
+      });
+      return {
+        date: String(dateStr),
+        tempMax: Math.round(Number(maxArr[idx] ?? tempMax)),
+        tempMin: Math.round(Number(minArr[idx] ?? tempMin)),
+        icon: dayClass.icon,
+        iconColor: dayClass.iconColor,
+      };
+    });
 
     const nowTime = new Date().toLocaleTimeString([], {
       hour: '2-digit',
@@ -277,6 +297,7 @@ export async function fetchCelendinWeatherData(
       longitude: lng,
       locationLabel: placeName,
       usingUserLocation: hasUserCoords,
+      forecast,
     };
   } catch {
     const backupUrl = hasUserCoords
@@ -301,6 +322,14 @@ export async function fetchCelendinWeatherData(
       nextHourCode: 2,
     });
 
+    const forecast = (wData?.weather || []).slice(0, 5).map((day) => ({
+      date: String(day?.date || ''),
+      tempMax: Math.round(Number(day?.maxtempC ?? today?.maxtempC ?? 18)),
+      tempMin: Math.round(Number(day?.mintempC ?? today?.mintempC ?? 7)),
+      icon: classified.icon,
+      iconColor: classified.iconColor,
+    }));
+
     return {
       temp: Math.round(Number(cc.temp_C ?? 14)),
       tempMax: Math.round(Number(today?.maxtempC ?? 18)),
@@ -309,8 +338,12 @@ export async function fetchCelendinWeatherData(
       humidity: Math.round(Number(cc.humidity ?? 74)),
       cloudCover: cloud,
       desc: classified.desc,
-      detailEs: classified.detailEs,
-      detailEn: classified.detailEn,
+      detailEs: hasUserCoords
+        ? `${classified.detailEs.replace('en la provincia de Celendín', `en ${placeName}`).replace('en Celendín', `en ${placeName}`)}`
+        : classified.detailEs,
+      detailEn: hasUserCoords
+        ? `${classified.detailEn.replace('in Celendín province', `at ${placeName}`).replace('in Celendín', `at ${placeName}`)}`
+        : classified.detailEn,
       icon: classified.icon,
       iconColor: classified.iconColor,
       windspeed: Math.round(Number(cc.windspeedKmph ?? 11)),
@@ -322,6 +355,7 @@ export async function fetchCelendinWeatherData(
       longitude: lng,
       locationLabel: placeName,
       usingUserLocation: hasUserCoords,
+      forecast,
     };
   }
 }

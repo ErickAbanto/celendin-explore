@@ -9,7 +9,8 @@ import React, {
   type ReactNode,
 } from 'react';
 import { AppState, useColorScheme } from 'react-native';
-import { DEVICE_ID, MAX_REVIEWS_PER_ITEM } from '../constants/config';
+import { MAX_REVIEWS_PER_ITEM } from '../constants/config';
+import { getOrCreateDeviceId } from '../native/deviceId';
 import {
   bannersApi,
   emergenciesApi,
@@ -207,10 +208,11 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
     const run = (async () => {
       setRefreshing(true);
       try {
+        const deviceId = await getOrCreateDeviceId();
         const pendingPatch = await consumePendingProfilePatch();
         if (pendingPatch) {
           try {
-            await saveProfile(DEVICE_ID, pendingPatch);
+            await saveProfile(deviceId, pendingPatch);
           } catch {
             await queuePendingProfilePatch(pendingPatch);
           }
@@ -220,7 +222,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
           await Promise.allSettled([
             getPlaces(),
             getDirectory(),
-            getProfile(DEVICE_ID),
+            getProfile(deviceId),
             bannersApi.list(),
             emergenciesApi.list(),
             transportApi.list(),
@@ -234,7 +236,7 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
           setDeviceRatings((prev) => {
             const next = { ...prev };
             for (const p of mergedPlaces) {
-              const mine = p.ratingsByDevice?.find((r) => r.deviceId === DEVICE_ID);
+              const mine = p.ratingsByDevice?.find((r) => r.deviceId === deviceId);
               if (mine && mine.rating >= 1 && mine.rating <= 5) {
                 next[p.id] = mine.rating;
               }
@@ -392,9 +394,11 @@ export function SavedPlacesProvider({ children }: { children: ReactNode }) {
   }, [themeMode, notificationPrefs, locationPrefs]);
 
   const persistProfilePatch = useCallback((patch: UpdateUserProfileDTO): void => {
-    saveProfile(DEVICE_ID, patch).catch(() => {
-      void queuePendingProfilePatch(patch);
-    });
+    void getOrCreateDeviceId()
+      .then((deviceId) => saveProfile(deviceId, patch))
+      .catch(() => {
+        void queuePendingProfilePatch(patch);
+      });
   }, []);
 
   const toggleSaved = useCallback(

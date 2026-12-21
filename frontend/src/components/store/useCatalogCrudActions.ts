@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { DEVICE_ID } from '../constants/config';
+import { getOrCreateDeviceId } from '../native/deviceId';
 import { sendLocalNotification } from '../native/platformPermissions';
 import {
   addDirectoryReview,
@@ -265,9 +265,10 @@ export function useCatalogCrudActions({
     );
 
     try {
+      const deviceId = await getOrCreateDeviceId();
       const updated = await addPlaceReview(placeId, {
         rating: cleanRating,
-        deviceId: DEVICE_ID,
+        deviceId,
       });
       setPlaces((prev) =>
         prev.map((item) =>

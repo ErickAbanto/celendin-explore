@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -22,12 +22,15 @@ export function useCelendinWeather(
     isPending: true,
   });
 
+  const usingUserLocationRef = useRef(false);
+
   const refreshWeather = useCallback(async (promptForLocation = false) => {
     try {
       const userCoords = await getCurrentUserCoordinates(
         true,
         promptForLocation
       );
+      usingUserLocationRef.current = Boolean(userCoords);
       const next = await fetchCelendinWeatherData(userCoords);
       if (next) {
         setLiveWeather((prev) => {
@@ -68,6 +71,14 @@ export function useCelendinWeather(
     const timer = setInterval(() => {
       void refreshWeather(false);
     }, intervalMs);
+    const locationWatchTimer = setInterval(() => {
+      if (usingUserLocationRef.current) return;
+      void getCurrentUserCoordinates(false, false).then((coords) => {
+        if (active && coords && !usingUserLocationRef.current) {
+          void refreshWeather(false);
+        }
+      });
+    }, 4000);
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         void refreshWeather(false);
@@ -76,6 +87,7 @@ export function useCelendinWeather(
     return () => {
       active = false;
       clearInterval(timer);
+      clearInterval(locationWatchTimer);
       sub.remove();
     };
   }, [refreshWeather, intervalMs, locationSyncKey]);

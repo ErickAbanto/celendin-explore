@@ -1,8 +1,30 @@
 import React from 'react';
-import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { tr } from '../../constants/i18n';
 import type { LanguageCode, ThemeColors, WeatherData } from '../../types/models';
+
+const SHORT_DAYS_ES = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const SHORT_DAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function formatForecastDayLabel(dateStr: string, index: number, isEn: boolean): string {
+  if (index === 0) return isEn ? 'Today' : 'Hoy';
+  if (index === 1) return isEn ? 'Tomorrow' : 'Mañana';
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const list = isEn ? SHORT_DAYS_EN : SHORT_DAYS_ES;
+    return list[dt.getDay()] || dateStr;
+  }
+  return dateStr || `+${index}d`;
+}
 
 export interface WeatherModalProps {
   visible: boolean;
@@ -50,7 +72,10 @@ export default function WeatherModal({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.weatherModalContent}>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.weatherModalContent}
+          >
             <View
               style={[
                 styles.weatherHeroBox,
@@ -187,6 +212,67 @@ export default function WeatherModal({
               </View>
             </View>
 
+            {Array.isArray(liveWeather.forecast) &&
+              liveWeather.forecast.length > 0 && (
+                <View
+                  style={[
+                    styles.forecastCard,
+                    {
+                      backgroundColor: colors.cardAlt,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.forecastTitle,
+                      { color: colors.textSecondary },
+                    ]}
+                  >
+                    {isEn ? '5-day forecast' : 'Pronóstico de 5 días'}
+                  </Text>
+                  {liveWeather.forecast.map((day, idx) => (
+                    <View
+                      key={`${day.date}-${idx}`}
+                      style={[
+                        styles.forecastRow,
+                        idx < (liveWeather.forecast?.length ?? 0) - 1 && {
+                          borderBottomWidth: StyleSheet.hairlineWidth,
+                          borderBottomColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.forecastDay, { color: colors.text }]}
+                      >
+                        {formatForecastDayLabel(day.date, idx, isEn)}
+                      </Text>
+                      <Ionicons
+                        name={day.icon}
+                        size={18}
+                        color={day.iconColor || '#F59E0B'}
+                      />
+                      <Text
+                        style={[
+                          styles.forecastTemps,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {day.tempMin}° /{' '}
+                        <Text
+                          style={[
+                            styles.forecastTempMax,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {day.tempMax}°
+                        </Text>
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
             <Text style={[styles.weatherCoordsFoot, { color: colors.textMuted }]}>
               {liveWeather.usingUserLocation
                 ? isEn
@@ -196,7 +282,7 @@ export default function WeatherModal({
                 ? `Celendín Province, Cajamarca (-6.8659, -78.1449) · 2,625 m a.s.l. · Updated: ${liveWeather.updatedAt}`
                 : `Provincia de Celendín, Cajamarca (-6.8659, -78.1449) · 2,625 m s.n.m. · Actualizado: ${liveWeather.updatedAt}`}
             </Text>
-          </View>
+          </ScrollView>
 
           <TouchableOpacity style={styles.modalCloseBtn} onPress={onClose}>
             <Text style={styles.modalCloseBtnText}>
@@ -216,7 +302,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 22,
   },
-  modalCard: { borderRadius: 18, borderWidth: 1, padding: 18 },
+  modalCard: { borderRadius: 18, borderWidth: 1, padding: 18, maxHeight: '86%' },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -285,6 +371,38 @@ const styles = StyleSheet.create({
   },
   weatherMetricVal: { fontSize: 14, fontWeight: '800' },
   weatherMetricLbl: { fontSize: 11 },
+  forecastCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 2,
+  },
+  forecastTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  forecastRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  forecastDay: {
+    width: 72,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  forecastTemps: {
+    width: 72,
+    textAlign: 'right',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  forecastTempMax: {
+    fontWeight: '800',
+  },
   weatherCoordsFoot: {
     fontSize: 11,
     lineHeight: 15,
