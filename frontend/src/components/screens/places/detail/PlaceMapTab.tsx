@@ -1,9 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { openGoogleMapsRoute } from '../../../native/externalLinks';
 import MapEmbedView from '../../../ui/MapEmbedView';
 import type { PlaceDTO, ThemeColors } from '../../../types/models';
+import { placeMapTabStyles as styles } from './PlaceMapTab.styles';
 
 export interface PlaceMapTabProps {
   place: PlaceDTO;
@@ -34,17 +35,3 @@ export default function PlaceMapTab({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  sectionGap: { gap: 12 },
-  routeBtn: {
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#0F5C41',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  routeBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
-});

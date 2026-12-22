@@ -1,12 +1,12 @@
 import React from 'react';
 import {
   Pressable,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { homeHeaderStyles as styles } from './HomeHeader.styles';
 import { Ionicons } from '@expo/vector-icons';
 import { tr } from '../../constants/i18n';
 import type { LanguageCode, ThemeColors, WeatherData } from '../../types/models';
@@ -120,68 +120,3 @@ export default function HomeHeader({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  header: {
-    backgroundColor: '#0F5C41',
-    paddingTop: 10,
-    paddingHorizontal: 18,
-    paddingBottom: 18,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-  },
-  headerTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  greetingCol: { flex: 1, paddingRight: 8 },
-  locationRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 3 },
-  locationText: { color: '#D9E86F', fontSize: 12, fontWeight: '600', marginLeft: 4 },
-  greetingTitle: {
-    color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-  },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  weatherPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.13)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  weatherTextWrap: { marginLeft: 6 },
-  weatherTemp: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800', lineHeight: 14 },
-  weatherDesc: { color: 'rgba(255, 255, 255, 0.82)', fontSize: 10, lineHeight: 12 },
-  circleActionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.13)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  searchBar: {
-    marginTop: 14,
-    height: 44,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  searchInput: {
-    flex: 1,
-    marginLeft: 8,
-    fontSize: 13,
-    color: '#111827',
-    paddingVertical: 0,
-  },
-});

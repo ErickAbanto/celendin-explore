@@ -1,7 +1,8 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { DirectoryItemDTO, ThemeColors } from '../../types/models';
+import { ratingModalStyles as styles } from './RatingModal.styles';
 
 export interface RatingModalProps {
   target: DirectoryItemDTO | null;
@@ -67,28 +68,3 @@ export default function RatingModal({
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  modalCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 18,
-    alignItems: 'center',
-    gap: 10,
-  },
-  modalTitle: { fontSize: 16, fontWeight: '800' },
-  modalStarsRow: { flexDirection: 'row', gap: 10, paddingVertical: 4 },
-  modalCancelBtn: {
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 7,
-  },
-  modalCancelText: { fontSize: 12.5, fontWeight: '700' },
-});

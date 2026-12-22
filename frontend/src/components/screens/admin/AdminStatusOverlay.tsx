@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ThemeColors } from '../../types/models';
+import { adminStatusOverlayStyles as styles } from './AdminStatusOverlay.styles';
 
 export type AdminNoticeType = 'welcome' | 'logout';
 
@@ -85,72 +86,3 @@ export default function AdminStatusOverlay({
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: 50,
-    backgroundColor: 'rgba(5, 15, 12, 0.72)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 28,
-    borderWidth: 1.5,
-    paddingVertical: 30,
-    paddingHorizontal: 24,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 14,
-  },
-  iconRing: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    marginBottom: 12,
-  },
-  pillText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '900',
-    textAlign: 'center',
-    letterSpacing: -0.3,
-    lineHeight: 26,
-  },
-  subtitle: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginTop: 8,
-  },
-});

@@ -4,7 +4,6 @@ import {
   RefreshControl,
   ScrollView,
   StatusBar,
-  StyleSheet,
   View,
 } from 'react-native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -37,6 +36,7 @@ import type {
   RootTabParamList,
   SearchResultItem,
 } from '../types/models';
+import { homeScreenStyles as styles } from './HomeScreen.styles';
 
 type Props = BottomTabScreenProps<RootTabParamList, 'Inicio'>;
 
@@ -360,15 +360,3 @@ export default function HomeScreen({ navigation }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  notchBar: { backgroundColor: '#0F5C41', width: '100%' },
-  scroll: { flex: 1 },
-  scrollContent: { paddingBottom: 24 },
-  chipsRow: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 4,
-  },
-});

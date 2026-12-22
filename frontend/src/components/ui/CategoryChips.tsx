@@ -2,13 +2,13 @@ import React from 'react';
 import {
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ThemeColors } from '../types/models';
+import { categoryChipsStyles as styles } from './CategoryChips.styles';
 
 export interface ChipItem {
   key: string;
@@ -79,32 +79,3 @@ export default function CategoryChips({
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  chipsRow: {
-    gap: 8,
-    paddingTop: 14,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  chipActive: {
-    backgroundColor: '#0F5C41',
-    borderColor: '#0F5C41',
-  },
-  chipHeart: {
-    marginRight: 5,
-  },
-  chipText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
-  },
-});

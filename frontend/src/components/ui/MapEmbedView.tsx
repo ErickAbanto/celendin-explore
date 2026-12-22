@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { buildMapIframeHtml } from '../utils/maps';
 import {
@@ -7,6 +7,7 @@ import {
   type GeoPoint,
 } from '../utils/placeGeocoding';
 import type { ThemeColors } from '../types/models';
+import { mapEmbedViewStyles as styles } from './MapEmbedView.styles';
 
 export interface MapEmbedViewProps {
   embedSrc?: string | null;
@@ -65,14 +66,3 @@ export default function MapEmbedView({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  mapFrameWrap: {
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  mapWebView: {
-    flex: 1,
-  },
-});

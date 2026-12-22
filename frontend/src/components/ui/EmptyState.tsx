@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { ThemeColors } from '../types/models';
+import { emptyStateStyles as styles } from './EmptyState.styles';
 
 export interface EmptyStateProps {
   icon?: keyof typeof Ionicons.glyphMap;
@@ -35,30 +36,3 @@ export default function EmptyState({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  emptyBox: {
-    margin: 18,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 22,
-    alignItems: 'center',
-    gap: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  clearFilterBtn: {
-    marginTop: 4,
-    backgroundColor: '#0F5C41',
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  clearFilterText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-});

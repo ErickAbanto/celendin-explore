@@ -1,6 +1,7 @@
 import React, { type Dispatch, type SetStateAction } from 'react';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import type { SosFormState, ThemeColors } from '../../../types/models';
+import { emergencyFormStyles as styles } from './EmergencyForm.styles';
 
 export interface EmergencyFormProps {
   form: SosFormState;
@@ -60,14 +61,3 @@ export default function EmergencyForm({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  inputLabel: { fontSize: 12, fontWeight: '700', marginTop: 11, marginBottom: 5 },
-  textInput: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13.5,
-  },
-});

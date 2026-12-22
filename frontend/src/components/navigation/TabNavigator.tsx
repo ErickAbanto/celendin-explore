@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StatusBar, Text, View } from 'react-native';
 import {
   createBottomTabNavigator,
   type BottomTabBarProps,
@@ -13,6 +13,7 @@ import ContactScreen from '../screens/ContactScreen';
 import { COLORS } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import type { RootTabParamList } from '../types/models';
+import { tabNavigatorStyles as styles } from './TabNavigator.styles';
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
 
@@ -188,32 +189,3 @@ export default function TabNavigator() {
     </Tab.Navigator>
   );
 }
-
-const styles = StyleSheet.create({
-  tabBarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    paddingTop: 8,
-    paddingHorizontal: 10,
-    gap: 6,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowRadius: 8,
-  },
-  tabPill: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 14,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    gap: 3,
-  },
-  tabLabel: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    lineHeight: 14,
-  },
-});

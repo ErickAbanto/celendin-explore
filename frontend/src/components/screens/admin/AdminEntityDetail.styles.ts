@@ -1,0 +1,42 @@
+import { StyleSheet } from 'react-native';
+
+export const adminEntityDetailStyles = StyleSheet.create({
+  body: { flex: 1 },
+  subHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderBottomWidth: 1,
+  },
+  backRowBtn: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  subHeaderTitle: { fontSize: 16, fontWeight: '800' },
+  editFromViewBtn: {
+    backgroundColor: '#D97706',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  editFromViewText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  listErrorText: {
+    color: '#E11D48',
+    fontSize: 12.5,
+    fontWeight: '700',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  listScroll: { flex: 1 },
+  listContent: { padding: 16, paddingBottom: 28, gap: 12 },
+  viewCard: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  viewHeroImage: { width: '100%', height: 170, backgroundColor: '#1F2937' },
+  viewCardBody: { padding: 16, gap: 10 },
+  viewTitle: { fontSize: 19, fontWeight: '800' },
+  viewFieldRow: { gap: 2 },
+  viewFieldLabel: { fontSize: 11.5, fontWeight: '700' },
+  viewFieldValue: { fontSize: 13.5, lineHeight: 19 },
+  mapPreviewSection: { marginTop: 12, gap: 6 },
+});

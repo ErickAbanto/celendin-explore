@@ -1,11 +1,11 @@
 import React, { memo } from 'react';
 import {
   Pressable,
-  StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import { directoryCardStyles as styles } from './DirectoryCard.styles';
 import { Ionicons } from '@expo/vector-icons';
 import { getPlaceImageSource } from '../../utils/images';
 import PlaceImage from '../../ui/PlaceImage';
@@ -151,66 +151,3 @@ function DirectoryCard({
 }
 
 export default memo(DirectoryCard);
-
-const styles = StyleSheet.create({
-  card: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
-  cardImageWrap: {
-    position: 'relative',
-    height: 140,
-    width: '100%',
-    backgroundColor: '#1F2937',
-    overflow: 'hidden',
-  },
-  cardImage: { width: '100%', height: 140 },
-  noImagePlaceholder: {
-    width: '100%',
-    height: 140,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  cardBody: { padding: 14 },
-  topMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  catPillClean: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-  catPillText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  metaRightRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  priceCleanText: { color: '#D97706', fontSize: 12, fontWeight: '800' },
-  ratingText: { fontSize: 13, fontWeight: '800' },
-  cardTitle: { fontSize: 16, fontWeight: '800' },
-  specialtyText: { fontSize: 12.5, lineHeight: 18, marginTop: 3 },
-  addressRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
-  addressText: { fontSize: 12, flex: 1 },
-  actionsRow: { flexDirection: 'row', gap: 10, marginTop: 11 },
-  callBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: 10,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  callBtnText: { fontSize: 12.5, fontWeight: '800' },
-  whatsappBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#128C63',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  whatsappBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
-});

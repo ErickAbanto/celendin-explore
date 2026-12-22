@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import StarRatingRow from '../../../ui/StarRatingRow';
 import type { ActionResult, PlaceDTO, ThemeColors } from '../../../types/models';
+import { placeReviewsTabStyles as styles } from './PlaceReviewsTab.styles';
 
 export interface PlaceReviewsTabProps {
   place: PlaceDTO;
@@ -104,28 +105,3 @@ export default function PlaceReviewsTab({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  sectionGap: { gap: 10 },
-  reviewSummaryCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  reviewScoreBig: { fontSize: 24, fontWeight: '900' },
-  starsMargin: { marginTop: 2 },
-  starsTapRow: { flexDirection: 'row', gap: 6 },
-  savedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 4,
-  },
-  savedText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-});

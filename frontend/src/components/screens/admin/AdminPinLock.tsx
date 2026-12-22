@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
@@ -11,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import AdminRecoveryFlow from './AdminRecoveryFlow';
+import { adminPinLockStyles as styles } from './AdminPinLock.styles';
 import type { ThemeColors } from '../../types/models';
 
 export interface AdminPinLockProps {
@@ -28,7 +28,7 @@ export interface AdminPinLockProps {
   onToggleRememberMe: () => void;
   onSubmit: () => void;
 }
-
+ 
 export default function AdminPinLock({
   email,
   password,
@@ -251,137 +251,3 @@ export default function AdminPinLock({
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: { flex: 1 },
-  container: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-    paddingBottom: 32,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 400,
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 22,
-    alignItems: 'center',
-  },
-  lockIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: '#E8F4EF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  title: { fontSize: 18, fontWeight: '900' },
-  subtitle: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    marginTop: 4,
-    marginBottom: 18,
-    textAlign: 'center',
-  },
-  fieldGroup: { width: '100%', marginBottom: 12 },
-  label: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    height: 48,
-  },
-  input: { flex: 1, fontSize: 14, fontWeight: '600' },
-  optionsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  rememberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  rememberOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rememberDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: '#0F5C41',
-  },
-  rememberText: { fontSize: 12.5, fontWeight: '700' },
-  forgotText: { fontSize: 12, fontWeight: '800' },
-  successBox: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#ECFDF5',
-    borderColor: '#A7F3D0',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  successText: {
-    flex: 1,
-    color: '#065F46',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  errorBox: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  errorText: {
-    flex: 1,
-    color: '#B91C1C',
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  submitBtn: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#0F5C41',
-    borderRadius: 14,
-    paddingVertical: 14,
-    marginTop: 8,
-  },
-  submitText: {
-    color: '#FFFFFF',
-    fontSize: 14.5,
-    fontWeight: '800',
-  },
-});

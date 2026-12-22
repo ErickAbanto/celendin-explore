@@ -1,0 +1,45 @@
+import { StyleSheet } from 'react-native';
+
+export const placeDetailScreenStyles = StyleSheet.create({
+  container: { flex: 1 },
+  notchBar: { backgroundColor: '#0F5C41', width: '100%' },
+  scroll: { flex: 1 },
+  scrollContent: { paddingBottom: 20 },
+  tabsBar: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    paddingHorizontal: 16,
+  },
+  tabBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
+  tabBtnText: { fontSize: 13, fontWeight: '700' },
+  tabBody: { padding: 18 },
+  bottomBar: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    gap: 10,
+  },
+  saveBottomBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  saveBottomText: { fontSize: 13.5, fontWeight: '800' },
+  mapsBottomBtn: {
+    flex: 1.5,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0F5C41',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  mapsBottomText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+});

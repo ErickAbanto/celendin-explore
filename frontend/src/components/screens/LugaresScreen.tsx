@@ -4,7 +4,6 @@ import {
   Platform,
   RefreshControl,
   StatusBar,
-  StyleSheet,
   View,
   type ListRenderItemInfo,
 } from 'react-native';
@@ -21,6 +20,7 @@ import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import PlaceCard from './places/PlaceCard';
 import PlaceDetailScreen from './PlaceDetailScreen';
 import type { PlaceDTO, RootTabParamList } from '../types/models';
+import { lugaresScreenStyles as styles } from './LugaresScreen.styles';
 
 const FILTER_TABS = [
   'Todos',
@@ -245,9 +245,3 @@ export default function LugaresScreen({ route, navigation }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  listScroll: { flex: 1 },
-  listContent: { padding: 16, paddingBottom: 24 },
-});

@@ -1,7 +1,8 @@
 import React, { type Dispatch, type SetStateAction } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { TRANSPORT_TYPES } from '../../../constants/adminDefaults';
 import type { BusFormState, ThemeColors } from '../../../types/models';
+import { transportFormStyles as styles } from './TransportForm.styles';
 
 export interface TransportFormProps {
   form: BusFormState;
@@ -90,23 +91,3 @@ export default function TransportForm({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  inputLabel: { fontSize: 12, fontWeight: '700', marginTop: 11, marginBottom: 5 },
-  textInput: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13.5,
-  },
-  chipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  catChip: {
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-  },
-  catChipActive: { backgroundColor: '#0F5C41', borderColor: '#0F5C41' },
-  catChipText: { fontSize: 12, fontWeight: '700' },
-});

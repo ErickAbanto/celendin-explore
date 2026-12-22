@@ -1,8 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { tr } from '../../../constants/i18n';
 import type { LanguageCode, PlaceDTO, ThemeColors } from '../../../types/models';
+import { placeOverviewTabStyles as styles } from './PlaceOverviewTab.styles';
 
 export interface PlaceOverviewTabProps {
   place: PlaceDTO;
@@ -111,11 +112,3 @@ export default function PlaceOverviewTab({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  sectionGap: { gap: 12 },
-  descText: { fontSize: 14, lineHeight: 21 },
-  infoBox: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 10 },
-  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  infoText: { flex: 1, fontSize: 13, lineHeight: 18 },
-});

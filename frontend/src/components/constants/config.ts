@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 const RENDER_URL = 'https://celendin-explore.onrender.com';
 
 function resolveApiUrl(): string {
-  const configured =
+   const configured =
     (process.env.EXPO_PUBLIC_API_URL || RENDER_URL).trim() || RENDER_URL;
   const isLocalConfigured =
     /^https?:\/\/(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)(:\d+)?$/i.test(

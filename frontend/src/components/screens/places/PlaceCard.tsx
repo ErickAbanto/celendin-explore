@@ -1,11 +1,11 @@
 import React, { memo } from 'react';
 import {
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import { placeCardStyles as styles } from './PlaceCard.styles';
 import { Ionicons } from '@expo/vector-icons';
 import { tr } from '../../constants/i18n';
 import { openGoogleMapsLocation } from '../../native/externalLinks';
@@ -169,84 +169,3 @@ function PlaceCard({
 }
 
 export default memo(PlaceCard);
-
-const styles = StyleSheet.create({
-  placeCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    overflow: 'hidden',
-    marginBottom: 14,
-  },
-  cardImgBox: {
-    width: '100%',
-    height: 155,
-    backgroundColor: '#E5E7EB',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  cardImgTouchable: { width: '100%', height: 155 },
-  cardImg: { width: '100%', height: 155 },
-  noImagePlaceholder: {
-    width: '100%',
-    height: 155,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  heartCircle: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(17, 24, 39, 0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardBody: { width: '100%', padding: 14 },
-  cardTopMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  catBadgeClean: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-  cardCategoryText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  cardTitleText: { fontSize: 16.5, fontWeight: '800', marginBottom: 4 },
-  cardDesc: { fontSize: 12.5, lineHeight: 18 },
-  metaPillsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 8,
-    gap: 6,
-  },
-  metaChip: { fontSize: 12, fontWeight: '700' },
-  metaDot: { fontSize: 12 },
-  buttonsRow: { marginTop: 11, flexDirection: 'row', gap: 10 },
-  detailsBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailsBtnText: { fontSize: 12.5, fontWeight: '700' },
-  googleMapsBtn: {
-    flex: 1,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#0F5C41',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-  },
-  googleMapsBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
-});

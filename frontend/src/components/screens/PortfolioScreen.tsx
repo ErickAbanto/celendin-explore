@@ -4,7 +4,6 @@ import {
   Platform,
   RefreshControl,
   StatusBar,
-  StyleSheet,
   View,
   type ListRenderItemInfo,
 } from 'react-native';
@@ -23,6 +22,7 @@ import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
 import DirectoryCard from './directory/DirectoryCard';
 import RatingModal from './directory/RatingModal';
 import type { DirectoryItemDTO, RootTabParamList } from '../types/models';
+import { portfolioScreenStyles as styles } from './PortfolioScreen.styles';
 
 const DIRECTORY_CATEGORIES = [
   { key: 'Todos', labelEs: 'Todos', labelEn: 'All' },
@@ -268,9 +268,3 @@ export default function PortfolioScreen({ route, navigation }: Props) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  listScroll: { flex: 1 },
-  listContent: { padding: 16, paddingBottom: 24, gap: 14 },
-});

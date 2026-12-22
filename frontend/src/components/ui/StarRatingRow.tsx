@@ -1,6 +1,5 @@
 import React, { memo } from 'react';
 import {
-  StyleSheet,
   Text,
   View,
   type StyleProp,
@@ -8,6 +7,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getStarIconNames } from '../utils/images';
+import { starRatingRowStyles as styles } from './StarRatingRow.styles';
 
 export interface StarRatingRowProps {
   rating?: string | number | null;
@@ -49,15 +49,3 @@ function StarRatingRow({
 }
 
 export default memo(StarRatingRow);
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  score: {
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-});

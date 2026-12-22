@@ -1,8 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { tr } from '../../../constants/i18n';
 import StarRatingRow from '../../../ui/StarRatingRow';
 import type { LanguageCode, PlaceDTO, ThemeColors } from '../../../types/models';
+import { placeMetricsStripStyles as styles } from './PlaceMetricsStrip.styles';
 
 export interface PlaceMetricsStripProps {
   place: PlaceDTO;
@@ -73,23 +74,3 @@ export default function PlaceMetricsStrip({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  metricsStrip: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 8,
-    borderBottomWidth: 1,
-  },
-  metricCard: {
-    flex: 1,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  metricRatingText: { fontSize: 13, fontWeight: '800', marginLeft: 2 },
-  metricValue: { fontSize: 13, fontWeight: '800' },
-  metricLabel: { fontSize: 10.5, marginTop: 2 },
-});

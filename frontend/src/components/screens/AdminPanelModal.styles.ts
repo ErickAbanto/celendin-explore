@@ -1,0 +1,51 @@
+import { StyleSheet } from 'react-native';
+
+export const adminPanelModalStyles = StyleSheet.create({
+  container: { flex: 1 },
+  modalSafeTop: { backgroundColor: '#0F5C41' },
+  checkingBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+    padding: 24,
+  },
+  checkingText: { fontSize: 13.5, fontWeight: '700' },
+  body: { flex: 1 },
+  subHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+  },
+  backRowBtn: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  subHeaderTitle: { fontSize: 15.5, fontWeight: '800' },
+  listScroll: { flex: 1 },
+  formScrollContent: { padding: 16, paddingBottom: 32 },
+  formErrorText: {
+    color: '#DC2626',
+    fontSize: 12.5,
+    fontWeight: '700',
+    marginTop: 12,
+  },
+  formFooterBtns: { flexDirection: 'row', gap: 10, marginTop: 20 },
+  cancelFormBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelFormText: { fontSize: 13.5, fontWeight: '700' },
+  saveFormBtn: {
+    flex: 1.4,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#0F5C41',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  saveFormText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+});

@@ -2,7 +2,6 @@ import React, { memo } from 'react';
 import {
   Image,
   Platform,
-  StyleSheet,
   Text,
   View,
   type ImageStyle,
@@ -11,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { placeImageStyles as styles } from './PlaceImage.styles';
 
 export interface PlaceImageProps {
   source: ImageURISource | null;
@@ -60,17 +60,3 @@ function PlaceImage({
 }
 
 export default memo(PlaceImage);
-
-const styles = StyleSheet.create({
-  placeholder: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  emptyText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-});

@@ -3,7 +3,6 @@ import {
   FlatList,
   Platform,
   Pressable,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
@@ -14,6 +13,7 @@ import { getPlaceImageSource } from '../../utils/images';
 import PlaceImage from '../../ui/PlaceImage';
 import StarRatingRow from '../../ui/StarRatingRow';
 import type { SearchResultItem, ThemeColors } from '../../types/models';
+import { featuredCarouselStyles as styles } from './FeaturedCarousel.styles';
 
 export interface FeaturedCarouselProps {
   items: SearchResultItem[];
@@ -174,62 +174,3 @@ function FeaturedCarousel({
 }
 
 export default memo(FeaturedCarousel);
-
-const styles = StyleSheet.create({
-  sectionBlock: { marginTop: 16 },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    marginBottom: 10,
-  },
-  sectionTitleText: { fontSize: 16.5, fontWeight: '800', letterSpacing: -0.3 },
-  seeAllBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  seeAllText: { fontSize: 12.5, fontWeight: '700' },
-  featuredCarouselContent: { paddingHorizontal: 18, gap: 12 },
-  featuredCard: {
-    width: 232,
-    borderRadius: 18,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  featuredImgBox: {
-    width: '100%',
-    height: 132,
-    backgroundColor: '#E5E7EB',
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  featuredImg: { width: '100%', height: 132 },
-  featuredCardBody: { width: '100%', padding: 13 },
-  featuredMetaTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  catPillClean: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
-  featuredCatText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  ratingText: { fontSize: 12, fontWeight: '800' },
-  featuredTitle: { fontSize: 15, fontWeight: '800' },
-  featuredFooterMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  featuredDistRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  featuredDistText: { fontSize: 11.5, fontWeight: '600' },
-  featuredPriceText: { color: '#D97706', fontSize: 11.5, fontWeight: '800' },
-});

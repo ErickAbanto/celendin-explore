@@ -3,7 +3,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   type NativeScrollEvent,
@@ -15,6 +14,7 @@ import { getPlaceImageSource } from '../../utils/images';
 import { openGoogleMapsLocation } from '../../native/externalLinks';
 import PlaceImage from '../../ui/PlaceImage';
 import type { LanguageCode, PlaceDTO, ThemeColors } from '../../types/models';
+import { savedPlacesSliderStyles as styles } from './SavedPlacesSlider.styles';
 
 export interface SavedPlacesSliderProps {
   savedPlaces: PlaceDTO[];
@@ -187,72 +187,3 @@ function SavedPlacesSlider({
 }
 
 export default memo(SavedPlacesSlider);
-
-const styles = StyleSheet.create({
-  savedSection: { marginTop: 18 },
-  savedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  savedTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  savedTitle: {
-    color: '#0F5C41',
-    fontSize: 12.5,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { height: 5, borderRadius: 3 },
-  dotActive: { width: 18, backgroundColor: '#128C63' },
-  dotInactive: { width: 5, backgroundColor: '#CBD5E1' },
-  savedCarouselContent: { gap: 12 },
-  savedCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  savedThumbWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  savedThumb: {
-    width: 68,
-    height: 68,
-    borderRadius: 14,
-    backgroundColor: '#E5E7EB',
-  },
-  savedCenter: { flex: 1 },
-  savedCatPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#FEF3C7',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  savedCatText: { color: '#B45309', fontSize: 10.5, fontWeight: '800' },
-  savedName: { fontSize: 14, fontWeight: '800', marginTop: 4 },
-  savedMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 3,
-  },
-  savedMetaText: { fontSize: 12, flex: 1 },
-  savedGoBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#128C63',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptySavedCard: { borderRadius: 16, borderWidth: 1, padding: 16 },
-  emptySavedText: { fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
-});

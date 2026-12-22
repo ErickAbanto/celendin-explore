@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import type { ThemeColors, TransportType } from '../../types/models';
+import { transportSectionCardStyles as styles } from './TransportSectionCard.styles';
 
 export interface TransportSectionCardProps {
   isEn: boolean;
@@ -121,51 +122,3 @@ export default function TransportSectionCard({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  section: {
-    marginTop: 20,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 10,
-  },
-  sectionTitle: {
-    fontSize: 12.5,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  card: {
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 12,
-  },
-  iconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  textCol: {
-    flex: 1,
-  },
-  rowTitle: {
-    fontSize: 13.5,
-    fontWeight: '800',
-  },
-  rowSub: {
-    fontSize: 11.5,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-});

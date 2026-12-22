@@ -1,0 +1,58 @@
+import { StyleSheet } from 'react-native';
+
+export const settingsSupportTopicsStyles = StyleSheet.create({
+  subCard: {
+    borderRadius: 15,
+    borderWidth: 1,
+    padding: 13,
+    gap: 6,
+  },
+  helpTitle: { fontSize: 13.5, fontWeight: '800' },
+  helpBody: { fontSize: 12.5, lineHeight: 18 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', marginTop: 2 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  textArea: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12,
+    minHeight: 105,
+    fontSize: 13.5,
+    textAlignVertical: 'top',
+  },
+  noticeText: { fontSize: 12.5, fontWeight: '700', lineHeight: 18 },
+  primaryBtn: {
+    marginTop: 4,
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: '#0F5C41',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  secondaryBtn: {
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  secondaryBtnText: { fontSize: 13.5, fontWeight: '700' },
+  supportMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 4,
+  },
+  supportMetaText: { fontSize: 12.5, fontWeight: '700' },
+});

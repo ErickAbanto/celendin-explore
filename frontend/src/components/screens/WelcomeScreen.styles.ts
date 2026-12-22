@@ -1,0 +1,53 @@
+import { StyleSheet } from 'react-native';
+
+export const welcomeScreenStyles = StyleSheet.create({
+  root: { flex: 1 },
+  notchBar: { backgroundColor: '#0F5C41', width: '100%' },
+  imageContainer: {
+    flex: 1.15,
+    width: '100%',
+    backgroundColor: '#0F5C41',
+    overflow: 'hidden',
+  },
+  heroImage: { width: '100%', height: '100%' },
+  bottomSheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    marginTop: -22,
+    paddingHorizontal: 24,
+    paddingTop: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 14,
+  },
+  logoBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationText: { fontSize: 12.5, fontWeight: '700' },
+  title: { fontSize: 30, fontWeight: '800', letterSpacing: -0.6 },
+  description: { marginTop: 8, fontSize: 14, lineHeight: 21 },
+  ctaButton: {
+    marginTop: 22,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: '#0F5C41',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  ctaButtonPressed: { opacity: 0.88 },
+  ctaText: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '800' },
+});
