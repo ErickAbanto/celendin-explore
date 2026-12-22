@@ -5,15 +5,16 @@ import {
   type AuthenticatedAdminRequest,
 } from '../middlewares/requireAdmin';
 import * as authService from '../services/auth.service';
-import * as passwordRecoveryService from '../services/passwordRecovery.service';
 import { extractSessionTokenFromRequest } from '../utils/jwt';
+import { changePasswordSchema, loginSchema } from '../validators/auth.validator';
 import {
-  changePasswordSchema,
-  forgotPasswordSchema,
-  loginSchema,
-  resetPasswordSchema,
-  verifyResetCodeSchema,
-} from '../validators/auth.validator';
+  forgotPassword,
+  parseOrRespond400,
+  resetPassword,
+  verifyResetCode,
+} from './authRecovery.controller';
+
+export { forgotPassword, resetPassword, verifyResetCode };
 
 function setAdminSessionCookie(
   res: Response,
@@ -35,18 +36,18 @@ export async function login(
   next: NextFunction
 ): Promise<void> {
   try {
-    const parsed = loginSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Datos de acceso inválidos.',
-      });
-      return;
-    }
+    const data = parseOrRespond400(
+      loginSchema,
+      req.body,
+      res,
+      'Datos de acceso inválidos.'
+    );
+    if (!data) return;
 
     const result = await authService.loginAdmin({
-      email: parsed.data.email,
-      password: parsed.data.password,
-      rememberMe: parsed.data.rememberMe,
+      email: data.email,
+      password: data.password,
+      rememberMe: data.rememberMe,
       ipAddress: req.ip ?? '',
       userAgent: req.get('user-agent') ?? '',
     });
@@ -109,20 +110,18 @@ export async function changePassword(
       return;
     }
 
-    const parsed = changePasswordSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'La nueva contraseña no cumple los requisitos.',
-      });
-      return;
-    }
+    const data = parseOrRespond400(
+      changePasswordSchema,
+      req.body,
+      res,
+      'La nueva contraseña no cumple los requisitos.'
+    );
+    if (!data) return;
 
     await authService.changeAdminPassword({
       adminId: req.admin.id,
-      currentPassword: parsed.data.currentPassword,
-      newPassword: parsed.data.newPassword,
+      currentPassword: data.currentPassword,
+      newPassword: data.newPassword,
     });
 
     clearAdminSessionCookie(res);
@@ -131,82 +130,6 @@ export async function changePassword(
       ok: true,
       message: 'Contraseña actualizada. Inicia sesión nuevamente.',
     });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function forgotPassword(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const parsed = forgotPasswordSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Correo inválido.',
-      });
-      return;
-    }
-
-    const result = await passwordRecoveryService.requestPasswordRecoveryCode(
-      parsed.data.email
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function verifyResetCode(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const parsed = verifyResetCodeSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues[0]?.message || 'Datos de verificación inválidos.',
-      });
-      return;
-    }
-
-    const result = await passwordRecoveryService.verifyPasswordRecoveryCode(
-      parsed.data.email,
-      parsed.data.code
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function resetPassword(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const parsed = resetPasswordSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error:
-          parsed.error.issues[0]?.message ||
-          'La nueva contraseña no cumple los requisitos.',
-      });
-      return;
-    }
-
-    const result = await passwordRecoveryService.resetAdminPasswordWithToken(
-      parsed.data
-    );
-    clearAdminSessionCookie(res);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(result);
   } catch (err) {
     next(err);
   }

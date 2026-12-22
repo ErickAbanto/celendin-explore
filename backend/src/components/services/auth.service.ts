@@ -1,28 +1,34 @@
-import type {
-  AdminSessionStatusDTO,
-  AdminSessionUserDTO,
-  AdminStatsDTO,
-} from '@shared/types';
+import type { AdminSessionUserDTO } from '@shared/types';
 import { env } from '../config/env';
+import * as authRepo from '../repositories/auth.repository';
 import { HttpError } from '../utils/httpError';
+import { signAdminSessionJwt } from '../utils/jwt';
 import {
   generateSecureToken,
   hashPassword,
   sha256Hex,
   verifyPassword,
 } from '../utils/password';
-import { signAdminSessionJwt, verifyAdminSessionJwt } from '../utils/jwt';
-import { bootstrapAdminSchema } from '../validators/auth.validator';
-import * as authRepo from '../repositories/auth.repository';
-import type { AdminUserDocument } from '../models/AdminUser';
-import type { AdminSessionDocument } from '../models/AdminSession';
 import {
-  DirectoryItem,
-  EmergencyNumber,
-  HomeBanner,
-  Place,
-  TransportAgency,
-} from '../models/allModels';
+  getSessionStatus,
+  logoutAdmin,
+  toAdminUserDTO,
+  verifyAdminSessionDetailed,
+  type SessionVerificationResult,
+} from './adminSession.service';
+import {
+  bootstrapInitialAdminFromEnv,
+  getAdminStats,
+} from './adminStats.service';
+
+export {
+  bootstrapInitialAdminFromEnv,
+  getAdminStats,
+  getSessionStatus,
+  logoutAdmin,
+  verifyAdminSessionDetailed,
+  type SessionVerificationResult,
+};
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_DURATION_MS = 15 * 60 * 1000;
@@ -35,27 +41,6 @@ function getDummyHash(): Promise<string> {
   }
   return dummyHashPromise;
 }
-
-function toUserDTO(user: AdminUserDocument): AdminSessionUserDTO {
-  return {
-    id: String(user._id),
-    email: user.email,
-    role: user.role,
-    twoFactorEnabled: user.twoFactor?.enabled === true,
-  };
-}
-
-export type SessionVerificationResult =
-  | {
-      ok: true;
-      user: AdminSessionUserDTO;
-      session: AdminSessionDocument;
-    }
-  | {
-      ok: false;
-      status: 401 | 403;
-      error: string;
-    };
 
 export async function loginAdmin(input: {
   email: string;
@@ -74,8 +59,7 @@ export async function loginAdmin(input: {
   const user = await authRepo.findAdminByEmailWithSecret(normalizedEmail);
 
   if (!user) {
-    const dummy = await getDummyHash();
-    await verifyPassword(dummy, input.password);
+    await verifyPassword(await getDummyHash(), input.password);
     throw new HttpError(401, 'Credenciales inválidas.');
   }
 
@@ -87,8 +71,7 @@ export async function loginAdmin(input: {
   }
 
   if (!user.isActive || user.role !== 'admin') {
-    const dummy = await getDummyHash();
-    await verifyPassword(dummy, input.password);
+    await verifyPassword(await getDummyHash(), input.password);
     throw new HttpError(403, 'Cuenta administrativa inactiva o sin permisos.');
   }
 
@@ -145,89 +128,8 @@ export async function loginAdmin(input: {
     csrfToken,
     expiresAt: expiresAtDate.toISOString(),
     ttlMs,
-    user: toUserDTO(user),
+    user: toAdminUserDTO(user),
   };
-}
-
-export async function verifyAdminSessionDetailed(
-  rawJwtToken: string | undefined
-): Promise<SessionVerificationResult> {
-  if (!rawJwtToken) {
-    return { ok: false, status: 401, error: 'No autenticado. Inicia sesión.' };
-  }
-
-  const claims = verifyAdminSessionJwt(rawJwtToken);
-  if (!claims) {
-    return { ok: false, status: 401, error: 'Token JWT inválido o expirado.' };
-  }
-
-  const session = await authRepo.findSessionByHash(sha256Hex(claims.sid));
-  if (
-    !session ||
-    session.revokedAt !== null ||
-    session.expiresAt.getTime() <= Date.now() ||
-    String(session.adminId) !== claims.sub
-  ) {
-    return { ok: false, status: 401, error: 'Sesión expirada o inválida.' };
-  }
-
-  const user = await authRepo.findAdminById(session.adminId);
-  if (!user || !user.isActive) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Cuenta deshabilitada o inexistente.',
-    };
-  }
-  if (user.role !== 'admin') {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Acceso denegado. Se requiere rol de administrador.',
-    };
-  }
-  if (
-    user.tokenVersion !== session.tokenVersion ||
-    user.tokenVersion !== claims.tv
-  ) {
-    return {
-      ok: false,
-      status: 401,
-      error: 'Sesión revocada por cambio de credenciales.',
-    };
-  }
-
-  return { ok: true, user: toUserDTO(user), session };
-}
-
-export async function getSessionStatus(
-  rawJwtToken: string | undefined
-): Promise<AdminSessionStatusDTO> {
-  const verified = await verifyAdminSessionDetailed(rawJwtToken);
-  if (!verified.ok) {
-    return { authenticated: false, user: null };
-  }
-
-  const freshCsrfToken = generateSecureToken(32);
-  await authRepo.updateSessionCsrfHash(
-    verified.session._id,
-    sha256Hex(freshCsrfToken)
-  );
-
-  return {
-    authenticated: true,
-    user: verified.user,
-    csrfToken: freshCsrfToken,
-    expiresAt: verified.session.expiresAt.toISOString(),
-  };
-}
-
-export async function logoutAdmin(
-  rawJwtToken: string | undefined
-): Promise<void> {
-  const claims = verifyAdminSessionJwt(rawJwtToken);
-  if (!claims) return;
-  await authRepo.revokeSessionByHash(sha256Hex(claims.sid));
 }
 
 export async function changeAdminPassword(input: {
@@ -251,55 +153,4 @@ export async function changeAdminPassword(input: {
   const newHash = await hashPassword(input.newPassword);
   await authRepo.updateAdminPasswordAndBumpVersion(user._id, newHash);
   await authRepo.revokeAllSessionsForAdmin(user._id);
-}
-
-export async function getAdminStats(): Promise<AdminStatsDTO> {
-  const [
-    places,
-    directoryItems,
-    bannersCount,
-    emergenciesCount,
-    transportCount,
-  ] = await Promise.all([
-    Place.find({}, { reviews: 1 }).lean<{ reviews?: unknown[] }[]>(),
-    DirectoryItem.find({}, { reviews: 1 }).lean<{ reviews?: unknown[] }[]>(),
-    HomeBanner.countDocuments(),
-    EmergencyNumber.countDocuments(),
-    TransportAgency.countDocuments(),
-  ]);
-
-  const countReviews = (items: { reviews?: unknown[] }[]) =>
-    items.reduce((sum, item) => sum + (Array.isArray(item.reviews) ? item.reviews.length : 0), 0);
-
-  return {
-    placesCount: places.length,
-    directoryCount: directoryItems.length,
-    bannersCount,
-    emergenciesCount,
-    transportCount,
-    totalReviews: countReviews(places) + countReviews(directoryItems),
-  };
-}
-
-export async function bootstrapInitialAdminFromEnv(): Promise<void> {
-  const email = env.adminBootstrapEmail;
-  const password = env.adminBootstrapPassword;
-  if (!email || !password) return;
-
-  if ((await authRepo.countAdmins()) > 0) return;
-
-  const parsed = bootstrapAdminSchema.safeParse({ email, password });
-  if (!parsed.success) {
-    console.warn(
-      'ADMIN_EMAIL/ADMIN_PASSWORD no cumplen los requisitos de seguridad; no se creó el admin inicial.'
-    );
-    return;
-  }
-
-  const passwordHash = await hashPassword(parsed.data.password);
-  await authRepo.createAdminUser({
-    email: parsed.data.email,
-    passwordHash,
-  });
-  console.log(`Administrador inicial creado desde entorno: ${parsed.data.email}`);
 }

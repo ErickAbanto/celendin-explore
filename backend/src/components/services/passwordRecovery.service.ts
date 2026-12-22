@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import type { AdminVerifyResetCodeResponseDTO } from '@shared/types';
-import { env } from '../config/env';
 import * as authRepo from '../repositories/auth.repository';
 import { HttpError } from '../utils/httpError';
 import { signPasswordResetJwt, verifyPasswordResetJwt } from '../utils/jwt';
@@ -13,36 +12,23 @@ import {
   verifyWithBcrypt,
 } from '../utils/password';
 import { sendAdminRecoveryCodeEmail } from './mailer.service';
-
-const OTP_TTL_MS = 10 * 60 * 1000;
-const RESET_TOKEN_TTL_MS = 10 * 60 * 1000;
-const REQUEST_COOLDOWN_MS = 60 * 1000;
-const MAX_CODE_ATTEMPTS = 5;
-
-function assertAuthorizedRecoveryEmail(email: string): string {
-  const normalized = email.trim().toLowerCase();
-  if (normalized !== env.adminRecoveryEmail) {
-    throw new HttpError(
-      403,
-      'Este correo no está autorizado para recuperar la contraseña de administrador.'
-    );
-  }
-  return normalized;
-}
+import {
+  assertAuthorizedRecoveryEmail,
+  loadActiveRecoveryAdmin,
+  MAX_CODE_ATTEMPTS,
+  OTP_TTL_MS,
+  REQUEST_COOLDOWN_MS,
+  RESET_TOKEN_TTL_MS,
+} from './passwordRecoveryHelpers';
 
 export async function requestPasswordRecoveryCode(email: string): Promise<{
   ok: true;
   message: string;
 }> {
-  const authorizedEmail = assertAuthorizedRecoveryEmail(email);
-  const admin = await authRepo.findAdminForPasswordRecovery(authorizedEmail);
-
-  if (!admin || !admin.isActive || admin.role !== 'admin') {
-    throw new HttpError(
-      403,
-      'No existe una cuenta administrativa activa asociada.'
-    );
-  }
+  const { authorizedEmail, admin } = await loadActiveRecoveryAdmin(
+    email,
+    'No existe una cuenta administrativa activa asociada.'
+  );
 
   const lastRequestedAt = admin.passwordReset?.requestedAt;
   if (
@@ -73,12 +59,7 @@ export async function verifyPasswordRecoveryCode(
   email: string,
   code: string
 ): Promise<AdminVerifyResetCodeResponseDTO> {
-  const authorizedEmail = assertAuthorizedRecoveryEmail(email);
-  const admin = await authRepo.findAdminForPasswordRecovery(authorizedEmail);
-
-  if (!admin || !admin.isActive || admin.role !== 'admin') {
-    throw new HttpError(403, 'Acceso denegado.');
-  }
+  const { authorizedEmail, admin } = await loadActiveRecoveryAdmin(email);
 
   const reset = admin.passwordReset;
   if (
@@ -108,11 +89,7 @@ export async function verifyPasswordRecoveryCode(
   if (!valid) {
     const nextAttempts = (reset.attempts || 0) + 1;
     const exhausted = nextAttempts >= MAX_CODE_ATTEMPTS;
-    await authRepo.recordFailedResetCodeAttempt(
-      admin._id,
-      nextAttempts,
-      exhausted
-    );
+    await authRepo.recordFailedResetCodeAttempt(admin._id, nextAttempts, exhausted);
     if (exhausted) {
       throw new HttpError(
         429,
@@ -127,25 +104,18 @@ export async function verifyPasswordRecoveryCode(
 
   const resetNonce = generateSecureToken(32);
   const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
-
   await authRepo.issuePasswordResetTokenHash(
     admin._id,
     sha256Hex(resetNonce),
     expiresAt
   );
 
-  const resetToken = signPasswordResetJwt(
-    {
-      sub: String(admin._id),
-      email: authorizedEmail,
-      jti: resetNonce,
-    },
-    RESET_TOKEN_TTL_MS
-  );
-
   return {
     ok: true,
-    resetToken,
+    resetToken: signPasswordResetJwt(
+      { sub: String(admin._id), email: authorizedEmail, jti: resetNonce },
+      RESET_TOKEN_TTL_MS
+    ),
     message: 'Código verificado correctamente. Crea tu nueva contraseña.',
   };
 }
@@ -154,11 +124,7 @@ export async function resetAdminPasswordWithToken(input: {
   email: string;
   resetToken: string;
   newPassword: string;
-}): Promise<{
-  ok: true;
-  loginEmail: string;
-  message: string;
-}> {
+}): Promise<{ ok: true; loginEmail: string; message: string }> {
   const authorizedEmail = assertAuthorizedRecoveryEmail(input.email);
   const claims = verifyPasswordResetJwt(input.resetToken);
   if (!claims || claims.email !== authorizedEmail) {
@@ -185,8 +151,7 @@ export async function resetAdminPasswordWithToken(input: {
     );
   }
 
-  const incomingHash = sha256Hex(claims.jti);
-  if (!timingSafeEqualHex(incomingHash, reset.resetTokenHash)) {
+  if (!timingSafeEqualHex(sha256Hex(claims.jti), reset.resetTokenHash)) {
     throw new HttpError(401, 'Token de recuperación inválido o ya utilizado.');
   }
 
