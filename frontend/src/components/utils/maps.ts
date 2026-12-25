@@ -12,12 +12,12 @@ export function extractIframeSrc(raw?: string | null): string | null {
     return null;
   }
   const texto = raw.trim();
-  const srcMatch = texto.match(/src=["']([^"']+)["']/i);
+  const srcMatch = texto.match(/src=["'](https?:\/\/[^"']+)["']/i);
   const candidate = srcMatch ? srcMatch[1].trim() : texto;
 
   if (
-    /google\.com\/maps\/embed/i.test(candidate) ||
-    /output=embed/i.test(candidate)
+    /^https?:\/\/(?:www\.)?google\.[^/]+\/maps\/embed/i.test(candidate) ||
+    (/^https?:\/\//i.test(candidate) && /output=embed/i.test(candidate))
   ) {
     return candidate;
   }
@@ -28,12 +28,12 @@ export function extractIframeSrc(raw?: string | null): string | null {
   }
 
   const qMatch = candidate.match(/[?&](?:q|query|destination)=([^&]+)/i);
-  if (qMatch) {
+  if (/^https?:\/\//i.test(candidate) && qMatch) {
     return `https://maps.google.com/maps?q=${qMatch[1]}&z=15&output=embed`;
   }
 
   const placeMatch = candidate.match(/google\.[^/]+\/maps\/place\/([^/?#]+)/i);
-  if (placeMatch) {
+  if (/^https?:\/\//i.test(candidate) && placeMatch) {
     return `https://maps.google.com/maps?q=${placeMatch[1]}&z=15&output=embed`;
   }
 
@@ -41,20 +41,12 @@ export function extractIframeSrc(raw?: string | null): string | null {
     return null;
   }
 
-  if (/^https?:\/\//i.test(candidate)) {
-    if (
-      /google\.[^/]+\/maps/i.test(candidate) &&
-      !candidate.includes('output=embed')
-    ) {
-      const sep = candidate.includes('?') ? '&' : '?';
-      return `${candidate}${sep}output=embed`;
-    }
-    return candidate;
+  if (/^https?:\/\/(?:www\.|maps\.)?google\.[^/]+\/maps/i.test(candidate)) {
+    const sep = candidate.includes('?') ? '&' : '?';
+    return `${candidate}${sep}output=embed`;
   }
 
-  return `https://maps.google.com/maps?q=${encodeURIComponent(
-    candidate
-  )}&hl=es&z=15&output=embed`;
+  return null;
 }
 
 export function getGoogleMapsEmbedUrl(

@@ -21,7 +21,7 @@ export default function PlaceMapTab({
 }: PlaceMapTabProps) {
   return (
     <View style={styles.sectionGap}>
-      <MapEmbedView embedSrc={iframeSrc} colors={colors} height={220} />
+      <MapEmbedView embedSrc={iframeSrc} colors={colors} height={260} />
 
       <Pressable
         style={styles.routeBtn}

@@ -16,6 +16,10 @@ import {
 } from '../../../services/api';
 import { getGoogleMapsEmbedUrl } from '../../../utils/maps';
 import {
+  buildSmartPlaceFields,
+  extractPlaceNameFromMapInput,
+} from '../../../utils/placeAutoFill';
+import {
   estimatePlaceMetricsFromCelendin,
   extractCoordsFromMapInput,
   geocodePlaceWithDetails,
@@ -305,18 +309,32 @@ export function usePlaceFormLocation(
           });
           if (cancelled) return;
           lastMetricsKeyRef.current = coordKey;
-          setForm((p) => ({
-            ...p,
-            distanciaCorta: manualDistanciaRef.current
+          setForm((p) => {
+            const nextDist = manualDistanciaRef.current
               ? p.distanciaCorta
-              : metrics.distanciaCorta,
-            altitudTexto: manualAltitudRef.current
+              : metrics.distanciaCorta;
+            const nextAlt = manualAltitudRef.current
               ? p.altitudTexto
-              : metrics.altitudTexto || p.altitudTexto || '2,625 m',
-            tiempoEstimado: manualTiempoRef.current
+              : metrics.altitudTexto || p.altitudTexto || '2,625 m';
+            const nextTiempo = manualTiempoRef.current
               ? p.tiempoEstimado
-              : metrics.tiempoEstimado,
-          }));
+              : metrics.tiempoEstimado;
+            const smartFields = buildSmartPlaceFields(p, {
+              nombre: p.nombre,
+              categoria: p.categoria,
+              ubicacion: p.ubicacion,
+              distanciaCorta: nextDist,
+              altitudTexto: nextAlt,
+              tiempoEstimado: nextTiempo,
+            });
+            return {
+              ...p,
+              ...smartFields,
+              distanciaCorta: nextDist,
+              altitudTexto: nextAlt,
+              tiempoEstimado: nextTiempo,
+            };
+          });
         } catch {
           // Mantiene valores actuales
         }
@@ -330,17 +348,27 @@ export function usePlaceFormLocation(
   }, [hasValidCoords, parsedLat, parsedLng, setForm]);
 
   const handleMapEmbedChange = (t: string) => {
+    const placeNameHint = extractPlaceNameFromMapInput(t);
     const extracted = extractCoordsFromMapInput(t);
     if (extracted) {
       manualCoordsRef.current = true;
+      manualDistanciaRef.current = false;
+      manualAltitudRef.current = false;
+      manualTiempoRef.current = false;
+      lastMetricsKeyRef.current = null;
       setForm((p) => ({
         ...p,
         mapEmbedUrl: t,
+        nombre: p.nombre.trim() ? p.nombre : placeNameHint || p.nombre,
         lat: String(Number(extracted.latitude.toFixed(6))),
         lng: String(Number(extracted.longitude.toFixed(6))),
       }));
-      setCoordHint('Coordenadas detectadas desde Google Maps. Completando dirección...');
-      void applyResolvedLocationDetails(extracted.latitude, extracted.longitude);
+      setCoordHint('Coordenadas detectadas desde Google Maps. Completando datos...');
+      void applyResolvedLocationDetails(
+        extracted.latitude,
+        extracted.longitude,
+        placeNameHint
+      );
       return;
     }
 
@@ -353,10 +381,14 @@ export function usePlaceFormLocation(
         .then(async (resolved) => {
           if (typeof resolved.lat === 'number' && typeof resolved.lng === 'number') {
             manualCoordsRef.current = true;
+            manualDistanciaRef.current = false;
+            manualAltitudRef.current = false;
+            manualTiempoRef.current = false;
+            lastMetricsKeyRef.current = null;
             await applyResolvedLocationDetails(
               resolved.lat,
               resolved.lng,
-              resolved.placeName
+              resolved.placeName || placeNameHint
             );
             setCoordHint(
               `Coordenadas obtenidas de Google Maps: ${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`
@@ -394,6 +426,10 @@ export function usePlaceFormLocation(
       const fromText = extractCoordsFromMapInput(form.mapEmbedUrl || query);
       if (fromText) {
         manualCoordsRef.current = true;
+        manualDistanciaRef.current = false;
+        manualAltitudRef.current = false;
+        manualTiempoRef.current = false;
+        lastMetricsKeyRef.current = null;
         await applyResolvedLocationDetails(fromText.latitude, fromText.longitude);
         setCoordHint(
           `Punto ubicado: ${fromText.latitude.toFixed(5)}, ${fromText.longitude.toFixed(5)}`
@@ -403,6 +439,10 @@ export function usePlaceFormLocation(
       const result = await geocodePlaceWithDetails(query, geocodePlaceInGoogle);
       if (result) {
         manualCoordsRef.current = false;
+        manualDistanciaRef.current = false;
+        manualAltitudRef.current = false;
+        manualTiempoRef.current = false;
+        lastMetricsKeyRef.current = null;
         setForm((p) => ({
           ...p,
           lat: String(Number(result.latitude.toFixed(6))),
