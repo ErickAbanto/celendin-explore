@@ -169,7 +169,7 @@ export function useAdminAuth({
       });
       if (res.user.role !== 'admin') {
         setAuthState('forbidden');
-        setAuthError('Acceso denegado: rol insuficiente.');
+        setAuthError('Credenciales incorrectas.');
         return;
       }
       setAdminUser(res.user);
@@ -194,9 +194,13 @@ export function useAdminAuth({
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 403) setAuthState('forbidden');
-        setAuthError(err.message);
+        setAuthError(
+          err.status === 401 || err.status === 403
+            ? 'Credenciales incorrectas.'
+            : err.message
+        );
       } else {
-        setAuthError('No se pudo conectar con el servidor de autenticación.');
+        setAuthError('No se pudo conectar con el servidor.');
       }
       setPasswordInput('');
     } finally {

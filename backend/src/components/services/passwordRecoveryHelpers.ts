@@ -11,17 +11,14 @@ export const MAX_CODE_ATTEMPTS = 5;
 export function assertAuthorizedRecoveryEmail(email: string): string {
   const normalized = email.trim().toLowerCase();
   if (normalized !== env.adminRecoveryEmail) {
-    throw new HttpError(
-      403,
-      'Este correo no está autorizado para recuperar la contraseña de administrador.'
-    );
+    throw new HttpError(403, 'No se pudo procesar la solicitud.');
   }
   return normalized;
 }
 
 export async function loadActiveRecoveryAdmin(
   email: string,
-  deniedMessage = 'Acceso denegado.'
+  deniedMessage = 'No se pudo procesar la solicitud.'
 ): Promise<{ authorizedEmail: string; admin: AdminUserDocument }> {
   const authorizedEmail = assertAuthorizedRecoveryEmail(email);
   const admin = await authRepo.findAdminForPasswordRecovery(authorizedEmail);

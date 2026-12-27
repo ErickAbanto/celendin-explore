@@ -5,7 +5,22 @@ import type {
   ThemeMode,
 } from '../types/models';
 
-export const SUPPORT_EMAIL = 'soporte@exploracelendin.pe';
+export const DEVELOPER_NAME = 'Erick Alexander Atalaya Abanto';
+export const SUPPORT_EMAIL = 'aeriatab@gmail.com';
+export const PRIVACY_POLICY_URL = 'https://celendin-explore.onrender.com/privacy';
+
+export function getCopyrightNotice(isEn: boolean): string {
+  const year = new Date().getFullYear();
+  return isEn
+    ? `© ${year} ${DEVELOPER_NAME}. All rights reserved (app code & design).`
+    : `© ${year} ${DEVELOPER_NAME}. Todos los derechos reservados (código y diseño de la app).`;
+}
+
+export function getThirdPartyImagesNotice(isEn: boolean): string {
+  return isEn
+    ? 'Reference images shown in this app belong to their respective authors and public internet sources.'
+    : 'Las imágenes referenciales mostradas en la app pertenecen a sus respectivos autores y fuentes públicas de internet.';
+}
 
 export interface AppearanceOptionMeta {
   key: ThemeMode;
@@ -284,8 +299,7 @@ export const ABOUT_COPY = {
       'Guía turística móvil diseñada para descubrir cataratas, miradores, patrimonio cultural, atractivos naturales y servicios locales verificados en Celendín, Cajamarca.',
     objective:
       'Facilitar la orientación del visitante y promover un turismo sostenible que conecte a los viajeros con la cultura shilica, artesanos y emprendedores de la provincia.',
-    developers:
-      'Desarrollado por el equipo de Explora Celendín · Proyecto de Aplicaciones Móviles (IPC 2026-II) · Celendín, Cajamarca, Perú.',
+    developers: `Desarrollado por ${DEVELOPER_NAME} · Celendín, Cajamarca, Perú · © ${new Date().getFullYear()}.`,
     privacySections: [
       {
         title: '1. Almacenamiento local de preferencias',
@@ -319,7 +333,11 @@ export const ABOUT_COPY = {
       },
       {
         title: '4. Uso adecuado',
-        body: 'El contenido gráfico y descriptivo de la aplicación está destinado al uso personal e informativo para promover el turismo responsable en Celendín.',
+        body: 'El contenido descriptivo de la aplicación está destinado al uso personal e informativo para promover el turismo responsable en Celendín.',
+      },
+      {
+        title: '5. Imágenes de terceros y derechos de autor',
+        body: 'El código y diseño de la aplicación pertenecen a Erick Alexander Atalaya Abanto. Las fotografías referenciales provienen de fuentes públicas de internet y pertenecen a sus respectivos autores. Para atribución o retiro, escribe a aeriatab@gmail.com.',
       },
     ],
   },
@@ -329,8 +347,7 @@ export const ABOUT_COPY = {
       'Mobile travel guide designed to discover waterfalls, viewpoints, cultural heritage, natural attractions and verified local services in Celendín, Cajamarca.',
     objective:
       'Help visitors navigate smoothly and promote sustainable tourism that connects travelers with shilico culture, local artisans and entrepreneurs across the province.',
-    developers:
-      'Built by the Explora Celendín team · Mobile Applications Project (IPC 2026-II) · Celendín, Cajamarca, Peru.',
+    developers: `Built by ${DEVELOPER_NAME} · Celendín, Cajamarca, Peru · © ${new Date().getFullYear()}.`,
     privacySections: [
       {
         title: '1. Local preference storage',
@@ -364,7 +381,11 @@ export const ABOUT_COPY = {
       },
       {
         title: '4. Responsible use',
-        body: 'App content and media are provided for personal informational use to encourage respectful, sustainable tourism in Celendín.',
+        body: 'App content is provided for personal informational use to encourage respectful, sustainable tourism in Celendín.',
+      },
+      {
+        title: '5. Third-party images & copyright',
+        body: 'App code and design belong to Erick Alexander Atalaya Abanto. Reference photos come from public internet sources and belong to their respective authors. For attribution or removal, contact aeriatab@gmail.com.',
       },
     ],
   },

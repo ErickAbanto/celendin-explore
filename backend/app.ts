@@ -7,6 +7,7 @@ import apiRoutes from './src/components/routes/api.routes';
 import { errorHandler } from './src/components/middlewares/errorHandler';
 import { sanitizeRequest } from './src/components/middlewares/sanitizeRequest';
 import { HttpError } from './src/components/utils/httpError';
+import { renderPrivacyPolicyHtml } from './src/components/services/privacyPolicyHtml';
 
 const LOCAL_ORIGIN_REGEX =
   /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i;
@@ -52,6 +53,9 @@ export function createApp(): Express {
   app.use(express.json({ limit: env.jsonBodyLimit }));
   app.use(sanitizeRequest);
 
+  app.get('/privacy', (_req, res) => {
+    res.type('html').send(renderPrivacyPolicyHtml());
+  });
   app.use('/api', apiRoutes);
   app.use(errorHandler);
 

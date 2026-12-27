@@ -39,7 +39,7 @@ export async function requireAdmin(
       const csrfHeader = req.get('x-csrf-token') ?? '';
       const csrfHeaderHash = csrfHeader ? sha256Hex(csrfHeader) : '';
       if (!timingSafeEqualHex(csrfHeaderHash, verified.session.csrfTokenHash)) {
-        res.status(403).json({ error: 'Token CSRF inválido o ausente.' });
+        res.status(403).json({ error: 'Solicitud no autorizada.' });
         return;
       }
     }

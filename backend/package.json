@@ -1,6 +1,8 @@
 {
   "name": "erick-tech-backend",
   "version": "1.0.0",
+  "author": "Erick Alexander Atalaya Abanto",
+  "license": "Proprietary",
   "private": true,
   "main": "dist/backend/index.js",
   "scripts": {

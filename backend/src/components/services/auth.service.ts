@@ -60,19 +60,19 @@ export async function loginAdmin(input: {
 
   if (!user) {
     await verifyPassword(await getDummyHash(), input.password);
-    throw new HttpError(401, 'Credenciales inválidas.');
+    throw new HttpError(401, 'Credenciales incorrectas.');
   }
 
   if (user.lockUntil && user.lockUntil.getTime() > Date.now()) {
     throw new HttpError(
       429,
-      'Cuenta bloqueada temporalmente por demasiados intentos fallidos. Intenta en unos minutos.'
+      'Acceso restringido temporalmente. Intenta más tarde.'
     );
   }
 
   if (!user.isActive || user.role !== 'admin') {
     await verifyPassword(await getDummyHash(), input.password);
-    throw new HttpError(403, 'Cuenta administrativa inactiva o sin permisos.');
+    throw new HttpError(403, 'Credenciales incorrectas.');
   }
 
   const passwordValid = await verifyPassword(user.passwordHash, input.password);
@@ -90,10 +90,10 @@ export async function loginAdmin(input: {
     if (lockUntil) {
       throw new HttpError(
         429,
-        'Demasiados intentos fallidos. Cuenta bloqueada temporalmente por 15 minutos.'
+        'Acceso restringido temporalmente. Intenta más tarde.'
       );
     }
-    throw new HttpError(401, 'Credenciales inválidas.');
+    throw new HttpError(401, 'Credenciales incorrectas.');
   }
 
   await authRepo.recordSuccessfulLogin(user._id);
@@ -139,7 +139,7 @@ export async function changeAdminPassword(input: {
 }): Promise<void> {
   const user = await authRepo.findAdminByIdWithSecret(input.adminId);
   if (!user || !user.isActive || user.role !== 'admin') {
-    throw new HttpError(403, 'Acceso denegado.');
+    throw new HttpError(403, 'No se pudo completar la operación.');
   }
 
   const isCurrentValid = await verifyPassword(
@@ -147,7 +147,7 @@ export async function changeAdminPassword(input: {
     input.currentPassword
   );
   if (!isCurrentValid) {
-    throw new HttpError(401, 'La contraseña actual es incorrecta.');
+    throw new HttpError(401, 'Credenciales incorrectas.');
   }
 
   const newHash = await hashPassword(input.newPassword);

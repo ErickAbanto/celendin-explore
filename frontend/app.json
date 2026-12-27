@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "com.celendin.explore",
+      "versionCode": 1,
       "permissions": [
         "POST_NOTIFICATIONS",
         "ACCESS_FINE_LOCATION",
@@ -45,6 +46,12 @@
           "icon": "./assets/images/CELENDI-EXPLORE.png",
           "color": "#0F5C41",
           "defaultChannel": "celendin_general"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite al administrador seleccionar fotografías locales para publicar lugares turísticos."
         }
       ],
       [

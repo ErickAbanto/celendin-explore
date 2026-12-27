@@ -25,10 +25,7 @@ export async function requestPasswordRecoveryCode(email: string): Promise<{
   ok: true;
   message: string;
 }> {
-  const { authorizedEmail, admin } = await loadActiveRecoveryAdmin(
-    email,
-    'No existe una cuenta administrativa activa asociada.'
-  );
+  const { authorizedEmail, admin } = await loadActiveRecoveryAdmin(email);
 
   const lastRequestedAt = admin.passwordReset?.requestedAt;
   if (
@@ -37,7 +34,7 @@ export async function requestPasswordRecoveryCode(email: string): Promise<{
   ) {
     throw new HttpError(
       429,
-      'Ya enviamos un código recientemente. Espera 1 minuto antes de solicitar otro.'
+      'Espera un momento antes de volver a intentarlo.'
     );
   }
 
@@ -67,10 +64,7 @@ export async function verifyPasswordRecoveryCode(
     !reset.expiresAt ||
     new Date(reset.expiresAt).getTime() <= Date.now()
   ) {
-    throw new HttpError(
-      401,
-      'El código ha expirado o no hay una solicitud activa. Solicita uno nuevo.'
-    );
+    throw new HttpError(401, 'Código inválido o expirado.');
   }
 
   if ((reset.attempts || 0) >= MAX_CODE_ATTEMPTS) {
@@ -81,7 +75,7 @@ export async function verifyPasswordRecoveryCode(
     );
     throw new HttpError(
       429,
-      'Demasiados intentos fallidos. Solicita un nuevo código.'
+      'Acceso restringido temporalmente. Solicita un nuevo código.'
     );
   }
 
@@ -93,13 +87,10 @@ export async function verifyPasswordRecoveryCode(
     if (exhausted) {
       throw new HttpError(
         429,
-        'Demasiados intentos incorrectos. El código fue invalidado; solicita uno nuevo.'
+        'Acceso restringido temporalmente. Solicita un nuevo código.'
       );
     }
-    throw new HttpError(
-      401,
-      `Código incorrecto. Te quedan ${MAX_CODE_ATTEMPTS - nextAttempts} intentos.`
-    );
+    throw new HttpError(401, 'Código inválido o expirado.');
   }
 
   const resetNonce = generateSecureToken(32);
@@ -130,13 +121,13 @@ export async function resetAdminPasswordWithToken(input: {
   if (!claims || claims.email !== authorizedEmail) {
     throw new HttpError(
       401,
-      'La sesión de recuperación es inválida o ha expirado. Solicita un nuevo código.'
+      'No se pudo completar el restablecimiento. Solicita un nuevo código.'
     );
   }
 
   const admin = await authRepo.findAdminByIdWithSecret(claims.sub);
   if (!admin || !admin.isActive || admin.role !== 'admin') {
-    throw new HttpError(403, 'Cuenta administrativa no disponible.');
+    throw new HttpError(403, 'No se pudo completar el restablecimiento.');
   }
 
   const reset = admin.passwordReset;
@@ -147,12 +138,15 @@ export async function resetAdminPasswordWithToken(input: {
   ) {
     throw new HttpError(
       401,
-      'El permiso de cambio de contraseña expiró. Solicita un nuevo código.'
+      'No se pudo completar el restablecimiento. Solicita un nuevo código.'
     );
   }
 
   if (!timingSafeEqualHex(sha256Hex(claims.jti), reset.resetTokenHash)) {
-    throw new HttpError(401, 'Token de recuperación inválido o ya utilizado.');
+    throw new HttpError(
+      401,
+      'No se pudo completar el restablecimiento. Solicita un nuevo código.'
+    );
   }
 
   const newPasswordHash = await hashPassword(input.newPassword);

@@ -1,6 +1,8 @@
 {
-  "name": "erick-tech",
+  "name": "celendin-explore",
   "version": "1.0.0",
+  "author": "Erick Alexander Atalaya Abanto",
+  "license": "Proprietary",
   "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

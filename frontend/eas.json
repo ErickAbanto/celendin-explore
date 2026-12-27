@@ -22,7 +22,7 @@
         "EXPO_PUBLIC_API_URL": "https://celendin-explore.onrender.com"
       },
       "android": {
-        "buildType": "apk"
+        "buildType": "app-bundle"
       }
     }
   },

@@ -4,6 +4,8 @@ import { Feather } from '@expo/vector-icons';
 import {
   ABOUT_COPY,
   getAppVersionMetadata,
+  getCopyrightNotice,
+  getThirdPartyImagesNotice,
 } from '../../constants/settingsContent';
 import type { LanguageCode, ThemeColors } from '../../types/models';
 import { SettingsActionRow, SettingsSection } from './SettingsPrimitives';
@@ -127,6 +129,30 @@ export default function SettingsAboutSection({
           colors={C}
         />
       </SettingsSection>
+
+      <Text
+        style={{
+          textAlign: 'center',
+          fontSize: 11.5,
+          fontWeight: '700',
+          color: C.textSecondary,
+          marginTop: 14,
+        }}
+      >
+        {getCopyrightNotice(isEn)}
+      </Text>
+      <Text
+        style={{
+          textAlign: 'center',
+          fontSize: 10.5,
+          color: C.textMuted,
+          marginTop: 4,
+          marginBottom: 6,
+          paddingHorizontal: 12,
+        }}
+      >
+        {getThirdPartyImagesNotice(isEn)}
+      </Text>
     </>
   );
 }

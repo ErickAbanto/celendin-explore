@@ -33,12 +33,12 @@ export async function verifyAdminSessionDetailed(
   rawJwtToken: string | undefined
 ): Promise<SessionVerificationResult> {
   if (!rawJwtToken) {
-    return { ok: false, status: 401, error: 'No autenticado. Inicia sesión.' };
+    return { ok: false, status: 401, error: 'Sesión no válida o expirada.' };
   }
 
   const claims = verifyAdminSessionJwt(rawJwtToken);
   if (!claims) {
-    return { ok: false, status: 401, error: 'Token JWT inválido o expirado.' };
+    return { ok: false, status: 401, error: 'Sesión no válida o expirada.' };
   }
 
   const session = await authRepo.findSessionByHash(sha256Hex(claims.sid));
@@ -48,22 +48,15 @@ export async function verifyAdminSessionDetailed(
     session.expiresAt.getTime() <= Date.now() ||
     String(session.adminId) !== claims.sub
   ) {
-    return { ok: false, status: 401, error: 'Sesión expirada o inválida.' };
+    return { ok: false, status: 401, error: 'Sesión no válida o expirada.' };
   }
 
   const user = await authRepo.findAdminById(session.adminId);
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || user.role !== 'admin') {
     return {
       ok: false,
       status: 403,
-      error: 'Cuenta deshabilitada o inexistente.',
-    };
-  }
-  if (user.role !== 'admin') {
-    return {
-      ok: false,
-      status: 403,
-      error: 'Acceso denegado. Se requiere rol de administrador.',
+      error: 'Sesión no válida o expirada.',
     };
   }
   if (
@@ -73,7 +66,7 @@ export async function verifyAdminSessionDetailed(
     return {
       ok: false,
       status: 401,
-      error: 'Sesión revocada por cambio de credenciales.',
+      error: 'Sesión no válida o expirada.',
     };
   }
 
