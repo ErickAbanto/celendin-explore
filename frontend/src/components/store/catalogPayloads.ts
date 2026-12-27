@@ -304,6 +304,8 @@ export function buildDirectoryPayload(
       telefono,
       whatsapp,
       imagen,
+      esDestacado: Boolean(input?.esDestacado),
+      etiquetaPromo: String(input?.etiquetaPromo || '').trim(),
     },
   };
 }

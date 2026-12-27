@@ -168,6 +168,8 @@ export function useAdminEntityForm(params: UseAdminEntityFormParams) {
         rangoPrecio: d.rangoPrecio || 'S/ 15 - S/ 45',
         telefono: d.telefono || '',
         imagen: d.imagen || '',
+        esDestacado: Boolean(d.esDestacado),
+        etiquetaPromo: d.etiquetaPromo || '',
       });
     } else if (activeTab === 'perfil') {
       if (perfilSubTab === 'emergencias') {

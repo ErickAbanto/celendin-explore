@@ -68,11 +68,22 @@ function DirectoryCard({
           <View
             style={[
               styles.catPillClean,
-              { backgroundColor: colors.primarySoft },
+              {
+                backgroundColor: item.esDestacado
+                  ? '#FEF3C7'
+                  : colors.primarySoft,
+              },
             ]}
           >
-            <Text style={[styles.catPillText, { color: colors.primaryLight }]}>
-              {item.badge || item.categoria}
+            <Text
+              style={[
+                styles.catPillText,
+                { color: item.esDestacado ? '#B45309' : colors.primaryLight },
+              ]}
+            >
+              {item.esDestacado
+                ? item.etiquetaPromo || (isEn ? 'Featured' : 'Recomendado')
+                : item.badge || item.categoria}
             </Text>
           </View>
 

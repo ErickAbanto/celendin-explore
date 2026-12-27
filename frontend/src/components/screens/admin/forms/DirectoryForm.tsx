@@ -124,6 +124,54 @@ export default function DirectoryForm({
         </View>
       </View>
 
+      <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+        Negocio destacado (monetización / auspicio)
+      </Text>
+      <View style={styles.chipsRow}>
+        {[
+          { val: true, label: 'Destacado / Recomendado' },
+          { val: false, label: 'Estándar' },
+        ].map((opt) => {
+          const active = Boolean(form.esDestacado) === opt.val;
+          return (
+            <Pressable
+              key={opt.label}
+              style={[
+                styles.catChip,
+                active
+                  ? styles.catChipActive
+                  : { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+              onPress={() => setForm((p) => ({ ...p, esDestacado: opt.val }))}
+            >
+              <Text
+                style={[
+                  styles.catChipText,
+                  { color: active ? '#FFFFFF' : colors.text },
+                ]}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {Boolean(form.esDestacado) && (
+        <>
+          <Text style={[styles.inputLabel, { color: colors.textSecondary }]}>
+            Etiqueta promocional (opcional)
+          </Text>
+          <TextInput
+            style={inputStyle}
+            placeholder="Ej. Recomendado / Auspiciado"
+            placeholderTextColor={colors.textMuted}
+            value={form.etiquetaPromo || ''}
+            onChangeText={(t) => setForm((p) => ({ ...p, etiquetaPromo: t }))}
+          />
+        </>
+      )}
+
       {renderImagePicker()}
     </>
   );

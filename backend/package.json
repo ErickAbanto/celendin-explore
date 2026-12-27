@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "admin:create": "tsx src/components/scripts/createAdmin.ts",
-    "test:security": "tsx src/components/scripts/verifyAdminSecurity.ts"
+    "test:security": "tsx src/components/scripts/verifyAdminSecurity.ts",
+    "test:features": "tsx src/components/scripts/verifyFeatures.ts"
   },
   "dependencies": {
     "argon2": "^0.45.2",

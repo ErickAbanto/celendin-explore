@@ -20,6 +20,8 @@ const DirectoryItemSchema = new Schema<DirectoryItemDocument>(
     whatsapp: { type: String, default: '' },
     imagen: { type: String, default: '' },
     orden: { type: Number, default: 0 },
+    esDestacado: { type: Boolean, default: false },
+    etiquetaPromo: { type: String, default: '' },
   },
   { timestamps: true }
 );

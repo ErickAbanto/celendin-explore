@@ -82,6 +82,8 @@ export const EMPTY_DIR_FORM: DirFormState = {
   rangoPrecio: 'S/ 15 - S/ 45',
   telefono: '',
   imagen: '',
+  esDestacado: false,
+  etiquetaPromo: '',
 };
 
 export const EMPTY_SOS_FORM: SosFormState = {

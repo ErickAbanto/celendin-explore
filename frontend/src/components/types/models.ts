@@ -154,6 +154,8 @@ export interface DirFormState {
   rangoPrecio: string;
   telefono: string;
   imagen: string;
+  esDestacado?: boolean;
+  etiquetaPromo?: string;
 }
 
 export interface SosFormState {

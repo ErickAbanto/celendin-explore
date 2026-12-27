@@ -10,6 +10,7 @@ import {
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_REVIEWS_PER_ITEM } from '../constants/config';
+import { MONETIZATION_CONFIG } from '../constants/monetization';
 import { COLORS, getColors } from '../styles/theme';
 import { useSavedPlaces } from '../store/SavedPlacesContext';
 import { localizeDirectoryItem } from '../constants/i18n';
@@ -19,6 +20,7 @@ import { useFlatListScrollToHighlighted } from '../hooks/useScrollToHighlighted'
 import { callPhoneNumber, openWhatsAppChat } from '../native/externalLinks';
 import ScreenHeader from '../layout/ScreenHeader';
 import CategoryChips, { type ChipItem } from '../ui/CategoryChips';
+import MonetizationSlot from '../ui/MonetizationSlot';
 import DirectoryCard from './directory/DirectoryCard';
 import RatingModal from './directory/RatingModal';
 import type { DirectoryItemDTO, RootTabParamList } from '../types/models';
@@ -68,7 +70,11 @@ export default function PortfolioScreen({ route, navigation }: Props) {
         : directoryItems.filter((item) =>
             matchesPlaceCategory(item, selectedCategory)
           );
-    return base.map((item) => localizeDirectoryItem(item, language));
+    const localized = base.map((item) => localizeDirectoryItem(item, language));
+    if (!MONETIZATION_CONFIG.prioritizeFeaturedDirectory) return localized;
+    return [...localized].sort(
+      (a, b) => Number(Boolean(b.esDestacado)) - Number(Boolean(a.esDestacado))
+    );
   }, [selectedCategory, directoryItems, language]);
 
   const {
@@ -226,6 +232,8 @@ export default function PortfolioScreen({ route, navigation }: Props) {
           colors={C}
         />
       </ScreenHeader>
+
+      <MonetizationSlot isEn={isEn} colors={C} />
 
       <FlatList
         ref={flatListRef}

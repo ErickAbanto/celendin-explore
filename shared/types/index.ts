@@ -113,6 +113,8 @@ export interface DirectoryItemDTO {
   imagen: string;
   imagenUrl?: string;
   orden?: number;
+  esDestacado?: boolean;
+  etiquetaPromo?: string;
 }
 
 export interface CreateDirectoryItemDTO {
@@ -126,6 +128,8 @@ export interface CreateDirectoryItemDTO {
   telefono?: string;
   whatsapp?: string;
   imagen?: string;
+  esDestacado?: boolean;
+  etiquetaPromo?: string;
 }
 
 export type UpdateDirectoryItemDTO = Partial<CreateDirectoryItemDTO>;

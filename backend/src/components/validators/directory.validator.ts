@@ -20,6 +20,8 @@ const directoryInputSchema = z
     telefono: z.string().optional(),
     whatsapp: z.string().optional(),
     imagen: z.string().optional(),
+    esDestacado: z.union([z.boolean(), z.string()]).optional(),
+    etiquetaPromo: z.string().optional(),
   })
   .passthrough();
 
@@ -75,6 +77,9 @@ export function validateAndSanitizeDirectoryCreate(
       whatsapp,
       imagen,
       orden: count + 1,
+      esDestacado:
+        body.esDestacado === true || body.esDestacado === 'true',
+      etiquetaPromo: cleanText(body.etiquetaPromo || '', 30),
     },
   };
 }
@@ -89,6 +94,8 @@ export interface DirectoryUpdateFields {
   telefono?: string;
   whatsapp?: string;
   imagen?: string;
+  esDestacado?: boolean;
+  etiquetaPromo?: string;
 }
 
 export function sanitizeDirectoryUpdate(
@@ -126,6 +133,13 @@ export function sanitizeDirectoryUpdate(
   }
   if (typeof body.imagen === 'string') {
     updates.imagen = body.imagen.trim().slice(0, LIMITS.MAX_IMAGE_URL_LENGTH);
+  }
+  if (body.esDestacado !== undefined) {
+    updates.esDestacado =
+      body.esDestacado === true || body.esDestacado === 'true';
+  }
+  if (typeof body.etiquetaPromo === 'string') {
+    updates.etiquetaPromo = cleanText(body.etiquetaPromo, 30);
   }
   return updates;
 }
