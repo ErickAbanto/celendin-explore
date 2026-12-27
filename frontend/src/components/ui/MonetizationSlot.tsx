@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MONETIZATION_CONFIG } from '../constants/monetization';
 import { openWhatsAppChat } from '../native/externalLinks';
+import {
+  monetizationApi,
+  type RemoteMonetizationConfig,
+} from '../services/api';
 import type { ThemeColors } from '../types/models';
 import { monetizationSlotStyles as styles } from './MonetizationSlot.styles';
 
@@ -11,22 +15,33 @@ export interface MonetizationSlotProps {
   colors: ThemeColors;
 }
 
-/**
- * Espacio modular preparado para monetización (auspicios locales o AdMob).
- * Permanece oculto mientras enableSponsorBanner y enableAdMobSlot estén en false.
- */
 export default function MonetizationSlot({
   isEn,
   colors,
 }: MonetizationSlotProps) {
-  if (
-    !MONETIZATION_CONFIG.enableSponsorBanner &&
-    !MONETIZATION_CONFIG.enableAdMobSlot
-  ) {
-    return null;
-  }
+  const [remote, setRemote] = useState<RemoteMonetizationConfig | null>(null);
 
-  const offer = MONETIZATION_CONFIG.sponsorOffer;
+  useEffect(() => {
+    let active = true;
+    monetizationApi
+      .getConfig()
+      .then((cfg) => {
+        if (active) setRemote(cfg);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const enabled =
+    Boolean(remote?.enableSponsorBanner) ||
+    MONETIZATION_CONFIG.enableSponsorBanner ||
+    MONETIZATION_CONFIG.enableAdMobSlot;
+
+  if (!enabled) return null;
+
+  const offer = remote || MONETIZATION_CONFIG.sponsorOffer;
   const handlePress = () => {
     void openWhatsAppChat(
       offer.whatsappPhone,

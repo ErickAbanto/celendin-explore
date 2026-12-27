@@ -11,6 +11,7 @@ import { adminEntityListStyles as styles } from './AdminEntityList.styles';
 import { Ionicons } from '@expo/vector-icons';
 import { PERFIL_SECTIONS } from '../../constants/adminDefaults';
 import { getPlaceImageSource } from '../../utils/images';
+import AdminSponsorToggleCard from './AdminSponsorToggleCard';
 import type {
   AdminEntityUnion,
   AdminTab,
@@ -136,6 +137,8 @@ export default function AdminEntityList({
           </Pressable>
         )}
       </View>
+
+      {activeTab === 'directory' && <AdminSponsorToggleCard colors={colors} />}
 
       {!!listError && <Text style={styles.listErrorText}>{listError}</Text>}
 

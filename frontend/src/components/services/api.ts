@@ -324,3 +324,26 @@ export const transportApi = buildCrud<
   CreateTransportAgencyDTO,
   UpdateTransportAgencyDTO
 >('transport');
+
+export interface RemoteMonetizationConfig {
+  enableSponsorBanner: boolean;
+  badgeEs: string;
+  badgeEn: string;
+  titleEs: string;
+  titleEn: string;
+  subtitleEs: string;
+  subtitleEn: string;
+  whatsappPhone: string;
+}
+
+export const monetizationApi = {
+  getConfig: (): Promise<RemoteMonetizationConfig> =>
+    request<RemoteMonetizationConfig>('/monetization'),
+  updateConfig: (
+    payload: Partial<RemoteMonetizationConfig>
+  ): Promise<RemoteMonetizationConfig> =>
+    request<RemoteMonetizationConfig>('/admin/monetization', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+};
